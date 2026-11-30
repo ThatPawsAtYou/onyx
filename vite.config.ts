@@ -22,13 +22,15 @@ export default defineConfig({
       output: {
         manualChunks: {
           'motion-vendor': ['framer-motion'],
+          'icons-vendor': ['lucide-react'],
           'ui-vendor': [
             'react',
             'react-dom',
             '@radix-ui/react-dialog',
+            '@radix-ui/react-progress',
             '@radix-ui/react-switch',
+            '@radix-ui/react-tabs',
             '@radix-ui/react-tooltip',
-            'lucide-react',
           ],
         },
       },

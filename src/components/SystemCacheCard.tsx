@@ -85,8 +85,11 @@ export const SystemCacheCard: React.FC<SystemCacheCardProps> = ({
   }, [items, groupFilter]);
 
   const activeItems = useMemo(
-    () => items.filter((item) => !item.isProtected && !disabledIds.has(item.id)),
-    [items, disabledIds]
+    () =>
+      filteredItems.filter(
+        (item) => !item.isProtected && !disabledIds.has(item.id)
+      ),
+    [filteredItems, disabledIds]
   );
 
   const selectedPurgeBytes = useMemo(

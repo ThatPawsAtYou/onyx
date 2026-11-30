@@ -1,11 +1,12 @@
 use crate::models::{PurgeReport, TrashTarget};
 use crate::safety::{
-    is_safe_deletion_path, normalize_path_string, resolve_clean_path, user_downloads_dir,
+    is_safe_deletion_path, normalize_path_buf, normalize_path_string, resolve_clean_path,
+    user_downloads_dir,
 };
 use crate::scanner::compute_dir_stats;
 use rayon::prelude::*;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -20,10 +21,33 @@ fn estimated_target_size(path: &Path) -> u64 {
     compute_dir_stats(path).0
 }
 
+fn is_broken_symlink(path: &Path) -> bool {
+    if let Ok(sym) = fs::symlink_metadata(path) {
+        if sym.file_type().is_symlink() {
+            return fs::metadata(path).is_err();
+        }
+    }
+    false
+}
+
 #[cfg(not(windows))]
 fn send_path_to_system_trash(path: &Path) -> Result<(), String> {
+    if is_broken_symlink(path) {
+        let clean_sym = normalize_path_buf(path);
+        return trash::delete(&clean_sym)
+            .or_else(|_| fs::remove_file(&clean_sym))
+            .map_err(|e| e.to_string());
+    }
     let clean = resolve_clean_path(path);
     trash::delete(&clean).map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn send_batch_to_system_trash(paths: &[PathBuf]) -> bool {
+    if paths.len() < 2 || paths.iter().any(|p| is_broken_symlink(p)) {
+        return false;
+    }
+    trash::delete_all(paths).is_ok()
 }
 
 #[cfg(windows)]
@@ -31,7 +55,7 @@ mod win_shell {
     use core::ffi::c_void;
     use std::fs;
     use std::os::windows::ffi::OsStrExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
     use windows_sys::core::GUID;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -47,7 +71,6 @@ mod win_shell {
         FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW,
     };
 
-    // CLSID_FileOperation: {3ad05575-8857-4850-9277-11b85bdb8e09}
     const CLSID_FILE_OPERATION: GUID = GUID {
         data1: 0x3ad0_5575,
         data2: 0x8857,
@@ -55,7 +78,6 @@ mod win_shell {
         data4: [0x92, 0x77, 0x11, 0xb8, 0x5b, 0xdb, 0x8e, 0x09],
     };
 
-    // IID_IFileOperation: {947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8}
     const IID_IFILE_OPERATION: GUID = GUID {
         data1: 0x947a_ab5f,
         data2: 0x0a5c,
@@ -63,7 +85,6 @@ mod win_shell {
         data4: [0xb4, 0xd6, 0x4b, 0xf7, 0x83, 0x6f, 0xc9, 0xf8],
     };
 
-    // IID_IShellItem: {43826d1e-e718-42ee-bc55-a1e261c37bfe}
     const IID_ISHELL_ITEM: GUID = GUID {
         data1: 0x4382_6d1e,
         data2: 0xe718,
@@ -136,7 +157,6 @@ mod win_shell {
     impl ComGuard {
         pub fn init() -> Self {
             let hr = unsafe { CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) };
-            // S_OK (0) or S_FALSE (1) means we must pair with CoUninitialize
             Self {
                 should_uninit: hr == 0 || hr == 1,
             }
@@ -175,7 +195,77 @@ mod win_shell {
         }
     }
 
-    /// Modern Windows 10/11 Recycle Bin deletion via `IFileOperation` (supports >260 char paths).
+    /// Batched Windows 10/11 Recycle Bin transaction via a single `IFileOperation` session.
+    /// Avoids creating & tearing down dozens of COM instances when cleaning multiple items.
+    pub fn recycle_batch_ifileoperation(paths: &[PathBuf]) -> bool {
+        if paths.len() < 2 {
+            return false;
+        }
+        let _com = ComGuard::init();
+        unsafe {
+            let mut pfo_raw: *mut c_void = null_mut();
+            let hr_co = CoCreateInstance(
+                &CLSID_FILE_OPERATION,
+                null_mut(),
+                CLSCTX_ALL,
+                &IID_IFILE_OPERATION,
+                &mut pfo_raw,
+            );
+            if hr_co < 0 || pfo_raw.is_null() {
+                return false;
+            }
+
+            let pfo = pfo_raw as *mut ComObject<IFileOperationVtbl>;
+            let flags = FOF_ALLOWUNDO
+                | FOF_NOCONFIRMATION
+                | FOF_NOERRORUI
+                | FOF_SILENT
+                | FOFX_ADDUNDORECORD
+                | FOFX_RECYCLEONDELETE;
+
+            if ((*(*pfo).vtbl).set_operation_flags)(pfo_raw, flags) < 0 {
+                release_com(pfo_raw);
+                return false;
+            }
+
+            let mut queued = 0usize;
+            for p in paths {
+                let s = p.to_string_lossy().to_string();
+                clear_readonly_flag(&s);
+                let wpath = wide_null(&s);
+                let mut psi_raw: *mut c_void = null_mut();
+                if SHCreateItemFromParsingName(
+                    wpath.as_ptr(),
+                    null_mut(),
+                    &IID_ISHELL_ITEM,
+                    &mut psi_raw,
+                ) >= 0
+                    && !psi_raw.is_null()
+                {
+                    if ((*(*pfo).vtbl).delete_item)(pfo_raw, psi_raw, null_mut()) >= 0 {
+                        queued += 1;
+                    }
+                    release_com(psi_raw);
+                }
+            }
+
+            if queued != paths.len() {
+                release_com(pfo_raw);
+                return false;
+            }
+
+            let hr_perf = ((*(*pfo).vtbl).perform_operations)(pfo_raw);
+            let mut aborted: i32 = 0;
+            let _ = ((*(*pfo).vtbl).get_any_operations_aborted)(pfo_raw, &mut aborted);
+            release_com(pfo_raw);
+
+            if hr_perf < 0 || aborted != 0 {
+                return false;
+            }
+        }
+        paths.iter().all(|p| fs::symlink_metadata(p).is_err())
+    }
+
     unsafe fn try_ifileoperation_recycle(clean_win_path: &str) -> Result<(), i32> {
         let mut pfo_raw: *mut c_void = null_mut();
         let hr_co = CoCreateInstance(
@@ -233,11 +323,9 @@ mod win_shell {
         Ok(())
     }
 
-    /// Fallback Recycle Bin deletion via `SHFileOperationW` (with 8.3 short-path support for deep paths).
     unsafe fn try_shfileoperation_recycle(clean_win_path: &str) -> Result<(), i32> {
         let mut wide = wide_null(clean_win_path);
 
-        // If path approaches MAX_PATH, try resolving 8.3 short path so SHFileOperationW succeeds
         if wide.len() >= 248 {
             let mut short_buf = vec![0u16; 1024];
             let len = GetShortPathNameW(
@@ -252,7 +340,6 @@ mod win_shell {
             }
         }
 
-        // SHFileOperationW requires double-null termination
         wide.push(0);
 
         let mut op = SHFILEOPSTRUCTW {
@@ -306,7 +393,6 @@ mod win_shell {
             return Ok(());
         }
 
-        // If item already vanished concurrently, treat as success
         if fs::symlink_metadata(clean_path).is_err() {
             return Ok(());
         }
@@ -322,7 +408,6 @@ mod win_shell {
         let _com = ComGuard::init();
         let clean_str = clean_path.to_string_lossy().to_string();
 
-        // For non-root files and folders, highlight exact item via SHOpenFolderAndSelectItems
         let is_drive_root = clean_str.len() <= 3 && clean_str.ends_with('\\');
         if !is_drive_root {
             let wide = wide_null(&clean_str);
@@ -338,7 +423,6 @@ mod win_shell {
             }
         }
 
-        // Fallback for drive roots ("C:\") or unusual shell namespaces
         let raw_cmd = if clean_path.is_file() {
             format!("/select,\"{}\"", clean_str)
         } else {
@@ -357,12 +441,24 @@ mod win_shell {
 
 #[cfg(windows)]
 fn send_path_to_system_trash(path: &Path) -> Result<(), String> {
+    if is_broken_symlink(path) {
+        let clean_sym = normalize_path_buf(path);
+        return win_shell::recycle_path(&clean_sym)
+            .or_else(|_| fs::remove_file(&clean_sym).map_err(|e| e.to_string()));
+    }
     let clean = resolve_clean_path(path);
     win_shell::recycle_path(&clean)
 }
 
+#[cfg(windows)]
+fn send_batch_to_system_trash(paths: &[PathBuf]) -> bool {
+    if paths.len() < 2 || paths.iter().any(|p| is_broken_symlink(p)) {
+        return false;
+    }
+    win_shell::recycle_batch_ifileoperation(paths)
+}
+
 /// Fast removal for ephemeral cache contents (`%TEMP%`, browser HTTP cache, npm/pip cache).
-/// Clears readonly flags if needed and skips active lockfiles held by running browsers/OS.
 fn remove_ephemeral_cache_child(child: &Path) -> Result<(), String> {
     let clean = resolve_clean_path(child);
 
@@ -398,11 +494,21 @@ pub fn move_targets_to_trash(
         .map(|t| normalize_path_string(Path::new(&t.path)))
         .collect();
 
+    let mut direct_batch: Vec<(PathBuf, u64)> = Vec::new();
+
     for target in targets {
-        let clean_target = resolve_clean_path(Path::new(&target.path));
+        let raw_p = Path::new(&target.path);
+        let clean_target = if is_broken_symlink(raw_p) {
+            normalize_path_buf(raw_p)
+        } else {
+            resolve_clean_path(raw_p)
+        };
+
         if let Err(reason) = is_safe_deletion_path(&clean_target) {
             skipped_count += 1;
-            errors.push(reason);
+            if errors.len() < 10 {
+                errors.push(reason);
+            }
             continue;
         }
 
@@ -426,7 +532,6 @@ pub fn move_targets_to_trash(
                                 bucket_deleted.fetch_add(1, Ordering::Relaxed);
                             }
                             Err(_) => {
-                                // Locked cache files (e.g. open browser/OS session) are normal; skip quietly
                                 bucket_skipped.fetch_add(1, Ordering::Relaxed);
                             }
                         }
@@ -439,7 +544,9 @@ pub fn move_targets_to_trash(
                 }
                 Err(e) => {
                     skipped_count += 1;
-                    errors.push(format!("{}: {}", clean_target.display(), e));
+                    if errors.len() < 10 {
+                        errors.push(format!("{}: {}", clean_target.display(), e));
+                    }
                 }
             }
         } else {
@@ -447,22 +554,43 @@ pub fn move_targets_to_trash(
                 .expected_bytes
                 .filter(|&b| b > 0)
                 .unwrap_or_else(|| estimated_target_size(&clean_target));
-            match send_path_to_system_trash(&clean_target) {
-                Ok(()) => {
+            direct_batch.push((clean_target, sz));
+        }
+    }
+
+    // Attempt high-speed single-transaction batch Recycle Bin deletion first
+    if !direct_batch.is_empty() {
+        let batch_paths: Vec<PathBuf> = direct_batch.iter().map(|(p, _)| p.clone()).collect();
+        if send_batch_to_system_trash(&batch_paths) {
+            for (_, sz) in &direct_batch {
+                freed_bytes = freed_bytes.saturating_add(*sz);
+            }
+            deleted_count += direct_batch.len();
+        } else {
+            // Fallback per-item for any surviving paths (e.g., if one file was locked)
+            for (clean_target, sz) in direct_batch {
+                if fs::symlink_metadata(&clean_target).is_err() {
+                    // Already deleted by partial batch
                     freed_bytes = freed_bytes.saturating_add(sz);
                     deleted_count += 1;
+                    continue;
                 }
-                Err(reason) => {
-                    skipped_count += 1;
-                    if errors.len() < 10 {
-                        errors.push(format!("{}: {}", clean_target.display(), reason));
+                match send_path_to_system_trash(&clean_target) {
+                    Ok(()) => {
+                        freed_bytes = freed_bytes.saturating_add(sz);
+                        deleted_count += 1;
+                    }
+                    Err(reason) => {
+                        skipped_count += 1;
+                        if errors.len() < 10 {
+                            errors.push(format!("{}: {}", clean_target.display(), reason));
+                        }
                     }
                 }
             }
         }
     }
 
-    // If only locked cache files remained in %TEMP% / browser cache, provide a clear explanation
     if deleted_count == 0 && skipped_count > 0 && errors.is_empty() {
         errors.push(
             "Remaining cache files are actively in use by running applications.".to_string(),

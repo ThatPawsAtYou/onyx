@@ -29,7 +29,7 @@ struct HostStaticInfo {
 static HOST_STATIC: OnceLock<HostStaticInfo> = OnceLock::new();
 static LIVE_SYS: OnceLock<Mutex<(System, Instant)>> = OnceLock::new();
 
-fn days_since_modified(modified: Option<SystemTime>) -> u64 {
+pub(crate) fn days_since_modified(modified: Option<SystemTime>) -> u64 {
     let Some(mtime) = modified else { return 0 };
     SystemTime::now()
         .duration_since(mtime)
@@ -37,7 +37,7 @@ fn days_since_modified(modified: Option<SystemTime>) -> u64 {
         .unwrap_or(0)
 }
 
-fn join_parts(base: &Path, parts: &[&str]) -> PathBuf {
+pub(crate) fn join_parts(base: &Path, parts: &[&str]) -> PathBuf {
     let mut p = base.to_path_buf();
     for seg in parts {
         p.push(seg);
@@ -436,15 +436,41 @@ fn classify_dev_dir(path: &Path, file_name: &str) -> Option<(&'static str, &'sta
             }
             None
         }
-        ".venv" | "venv" | "__pycache__" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" => {
-            Some(("python_venv", "Python Virtualenv & Cache"))
+        "zig-cache" | ".zig-cache" => Some(("rust_target", "Zig Build Cache")),
+        "CMakeFiles" => {
+            if let Some(parent) = path.parent() {
+                if parent.join("CMakeLists.txt").exists() || parent.join("CMakeCache.txt").exists()
+                {
+                    return Some(("rust_target", "CMake Native Build"));
+                }
+            }
+            None
         }
+        ".venv" | "venv" | "__pycache__" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache"
+        | ".nox" | ".tox" => Some(("python_venv", "Python Virtualenv & Cache")),
         ".gradle" => Some(("gradle_pods", "Gradle Build Cache")),
+        ".dart_tool" => Some(("gradle_pods", "Dart / Flutter Build Tooling")),
         "build" => {
             if let Some(parent) = path.parent() {
-                if parent.join("build.gradle").exists() || parent.join("build.gradle.kts").exists()
+                if parent.join("build.gradle").exists()
+                    || parent.join("build.gradle.kts").exists()
+                    || parent.join("pubspec.yaml").exists()
                 {
-                    return Some(("gradle_pods", "Gradle Build Output"));
+                    return Some(("gradle_pods", "Gradle / Flutter Build Output"));
+                }
+            }
+            None
+        }
+        "obj" => {
+            if let Some(parent) = path.parent() {
+                if let Ok(rd) = fs::read_dir(parent) {
+                    let has_dotnet = rd.flatten().any(|e| {
+                        let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+                        n.ends_with(".csproj") || n.ends_with(".fsproj") || n.ends_with(".vbproj")
+                    });
+                    if has_dotnet {
+                        return Some(("gradle_pods", ".NET / MSBuild Intermediate"));
+                    }
                 }
             }
             None
@@ -458,8 +484,15 @@ fn classify_dev_dir(path: &Path, file_name: &str) -> Option<(&'static str, &'sta
             None
         }
         "DerivedData" => Some(("gradle_pods", "Xcode DerivedData")),
-        ".next" | ".nuxt" | ".turbo" | ".parcel-cache" | ".svelte-kit" => {
-            Some(("web_cache", "Frontend Bundler Cache"))
+        ".next" | ".nuxt" | ".turbo" | ".parcel-cache" | ".svelte-kit" | ".angular" | ".astro"
+        | ".vite" | ".expo" | "coverage" => Some(("web_cache", "Frontend Bundler & Test Cache")),
+        ".terraform" => {
+            if let Some(parent) = path.parent() {
+                if parent.join(".terraform.lock.hcl").exists() || parent.join("main.tf").exists() {
+                    return Some(("docker_cache", "Terraform Provider Cache"));
+                }
+            }
+            None
         }
         "_CommonRedist" | "DirectXRedist" => {
             Some(("game_redist", "Game Redistributables (DirectX / VC++)"))
@@ -754,6 +787,11 @@ pub fn scan_system_cache() -> SystemCacheReport {
                 "Single-file Mesa shader pipeline cache",
                 join_parts(&home, &[".cache", "mesa_shader_cache_db"]),
             ),
+            (
+                "Intel GPU Shader Cache",
+                "Intel Iris / Arc compiled shader pipeline cache",
+                join_parts(&home, &["AppData", "LocalLow", "Intel", "ShaderCache"]),
+            ),
         ];
 
         for (title, sub, p) in gpu_dirs {
@@ -909,6 +947,42 @@ pub fn scan_system_cache() -> SystemCacheReport {
                 "Adobe Common Media Cache",
                 "Premiere Pro / After Effects peak & conformed media cache",
                 join_parts(&roaming_app_data, &["Adobe", "Common", "Media Cache Files"]),
+            ),
+            (
+                "Figma Desktop Cache",
+                "Cached Figma canvas assets & WebGL textures",
+                join_parts(&roaming_app_data, &["Figma", "Cache"]),
+            ),
+            (
+                "Figma Linux Cache",
+                "Cached Figma assets (~/.config/Figma/Cache)",
+                join_parts(&home, &[".config", "Figma", "Cache"]),
+            ),
+            (
+                "Microsoft Teams Cache",
+                "Cached Teams media, avatars & webview assets",
+                join_parts(&roaming_app_data, &["Microsoft", "Teams", "Cache"]),
+            ),
+            (
+                "Zoom WebView Cache",
+                "Cached Zoom client WebView2 assets",
+                join_parts(
+                    &roaming_app_data,
+                    &["Zoom", "data", "WebView2", "EBWebView", "Default", "Cache"],
+                ),
+            ),
+            (
+                "Unity Editor Cache",
+                "Cached Unity Package Manager & GI data",
+                join_parts(&local_app_data, &["Unity", "cache"]),
+            ),
+            (
+                "Unreal Engine DerivedDataCache",
+                "Compiled Unreal Engine shader & asset DDC",
+                join_parts(
+                    &local_app_data,
+                    &["UnrealEngine", "Common", "DerivedDataCache"],
+                ),
             ),
         ];
 
@@ -1190,7 +1264,10 @@ fn classify_large_file(ext_lower: &str) -> &'static str {
     }
 }
 
-fn build_virtual_disk_hint(ext_lower: &str, clean_path: &str) -> (bool, Option<String>) {
+pub(crate) fn build_virtual_disk_hint(
+    ext_lower: &str,
+    clean_path: &str,
+) -> (bool, Option<String>) {
     match ext_lower {
         "vhdx" | "vhd" => (
             true,
@@ -1257,7 +1334,7 @@ fn push_top_k(heap: &mut BinaryHeap<MinSizedFile>, item: LargeFileItem) {
 }
 
 /// Probes known WSL2 & Docker Desktop `.vhdx` locations on Windows even inside `%LOCALAPPDATA%`.
-fn probe_wsl_and_docker_vhdx(threshold_bytes: u64) -> Vec<LargeFileItem> {
+pub(crate) fn probe_wsl_and_docker_vhdx(threshold_bytes: u64) -> Vec<LargeFileItem> {
     let mut out = Vec::new();
     let Some(home) = user_home_dir() else {
         return out;

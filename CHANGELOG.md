@@ -2,6 +2,38 @@
 
 All notable changes to **Onyx** will be documented in this file.
 
+## [1.2.0] — 2026-11-30
+
+### Added
+- **AI Models, SDK Toolchains & Containers Analyzer (`AI & Hygiene` View / `ai.rs`):** New primary workspace tab and parallel Rust scanner (`scan_ai_storage`) surfacing disk usage across **Ollama (`~/.ollama/models`)**, **HuggingFace Hub**, **LM Studio**, **GPT4All**, **PyTorch / Torch Hub**, **OpenAI Whisper**, **Codeium / Windsurf**, **Playwright (`ms-playwright`)**, **Cypress**, **Puppeteer**, **Cargo (`registry` & `git`)**, **pnpm Store**, **Bun**, **Yarn Berry**, **Maven (`.m2`)**, **NuGet**, **Astral `uv`**, **Go (`pkg/mod`)**, **Conda (`pkgs`)**, **Docker / Podman** build caches, and **WSL2 / Docker `.vhdx`** virtual disks — distinguishing safe regenerable caches from re-downloadable model weights and read-only virtual disks.
+- **Workspace Hygiene Scanner (`startup.rs`):** Detects stale incomplete downloads (`.crdownload`, `.part`, `.opdownload`, `.download`), crash dumps (`.dmp`, `.mdmp`, `core.*`), orphaned Windows Installer `.msp` patches, OS/editor clutter (`.DS_Store`, `Thumbs.db`, `.bak`, `.tmp`), and dangling broken symlinks (`scan_workspace_hygiene`).
+- **Smart Storage Health Score & 1-Click Autopilot Sweep (`SmartHealthBanner.tsx`):** Computes a real-time `0–100` Storage Health Index (`A+` / `A` / `B` / `C`) on the Overview Dashboard and introduces a **1-Click Smart Autopilot** modal that previews and recycles 100% safe OS/GPU caches, inactive (`> 14d`) build artifacts, and safe SDK caches in one batch.
+- **Startup & Autorun Manager (`AppsAndLeftoversView.tsx` / `startup.rs`):** Added a new **Startup & Autorun** sub-tab (`list_startup_items` & `toggle_startup_item`) supporting live non-elevated toggling of Windows Registry (`HKCU\...\Run` + `StartupApproved\Run`), Windows Startup Folder shortcuts, Linux `~/.config/autostart/*.desktop`, and macOS `~/Library/LaunchAgents/*.plist` entries with boot impact badges (`High` / `Medium` / `Low`).
+- **Space Lens v2 — Radial Sunburst Ring & Multi-Select Batch Cleanup (`SpaceLensView.tsx` / `spacelens.rs`):**
+  - Added an interactive **SVG Radial Sunburst Ring** mode alongside the Bento Treemap, raised visible directory node resolution from `30` to `64` (and extension breakdown to `24`), and added instant local node search filtering.
+  - Added multi-node checkbox selection for **Batch Recycle Bin Cleanup** directly inside Space Lens, plus `Backspace` / `Alt+ArrowUp` keyboard navigation to parent folders.
+- **Expanded Ecosystem & Cache Coverage (`scanner.rs`, `apps.rs`):**
+  - Added `.nuxt`, `.svelte-kit`, `.astro`, `.angular`, `.parcel-cache`, `.vite`, `CMakeFiles`, `.mypy_cache`, `.terraform`, and `zig-cache`/`.zig-cache` to Dev Junk detection.
+  - Added **Brave**, **Vivaldi**, **Opera**, **Cursor**, **Windsurf**, **JetBrains IDEs**, **Microsoft Teams**, **Zoom**, **CapCut**, and **OBS Studio** caches to System Cache cleaner.
+  - Extended Windows Explorer `"Inspect in Onyx"` context menu registration (`apps.rs`) to cover physical **Drives** (`HKCU\Software\Classes\Drive\shell\OnyxInspect`) in addition to folders and folder backgrounds.
+- **Keyboard Navigation & Hybrid Dev Tooling:** Added `Alt+1..6` global tab shortcuts, `Ctrl+R` / `⌘R` full rescan, global `ScanProgressBar` detection across sub-view scans, `scripts/dev-rpc-server.mjs` for web preview, and GitHub Actions CI/Release workflows (`.github/workflows/{ci,release}.yml`).
+- **Full Bilingual Localization (`EN` / `RU`):** Added complete English and Russian translations for all `v1.2.0` views, badges, tooltips, and dialogs.
+
+### Fixed
+- **Steam / Battle.net Cache & `_CommonRedist` Cleanup Under `Program Files` (`safety.rs`):** Scoped `is_allowed_launcher_cache_subpath` so verified regenerable launcher caches (`steamapps/shadercache`, `steamapps/depotcache`, `steamapps/temp`, `_CommonRedist`, `ProgramData/Battle.net/Agent/Logs`, `ProgramData/NVIDIA Corporation/NV_Cache`) can be recycled safely while keeping `C:\Program Files`, `C:\Program Files (x86)`, and `C:\ProgramData` strictly protected against arbitrary deletion.
+- **Backend Virtual Disk Deletion Guard (`safety.rs`):** Added a hard backend block preventing `.vhdx`, `.vhd`, `.vmdk`, `.vdi`, and `.qcow2` virtual disks from ever being passed to `cleaner::move_targets_to_trash` (e.g. via right-click context menu).
+- **Filtered Cache Purge Accuracy (`SystemCacheCard.tsx`):** Fixed `SystemCacheCard` so clicking **Purge** while viewing a category filter tab (*GPU & Gaming*, *Apps & Chat*, *Browsers & OS*) purges only the active filtered items rather than all unfiltered items.
+- **Duplicate View Whitelist Toggle Stability (`DuplicatesView.tsx`):** Decoupled `protectedSet` updates from `executeDuplicateScan` so toggling Shield protection on a file immediately updates selection state without re-running the entire filesystem duplicate scan.
+- **Dangling Symlink Cleanup (`safety.rs`, `cleaner.rs`):** Replaced `Path::exists()` (which returns `false` on broken symlinks) with `fs::symlink_metadata` so dangling symlinks can be safely validated and removed.
+
+### Performance Optimizations
+- **Batched OS Recycle Bin Transactions (`cleaner.rs`):** Reworked `move_targets_to_trash` to submit all validated paths in a **single** Win32 `IFileOperation` COM batch on Windows and a single `trash::delete_all` batch on Linux/macOS (with automatic per-item fallback on partial failure), cutting multi-item cleanup latency by **10–25×**.
+- **24 KB Tri-Window Pre-Hash & Reusable 256 KB Thread-Local Buffers (`duplicates.rs`):** Added middle-offset 8 KB sampling (`head 8 KB + mid 8 KB + tail 8 KB`) to eliminate pre-hash collisions on large media/ISO/container files, switched full SHA-256 hashing to zero-reallocation `256 KB` `thread_local!` buffers, and wired live progress/cancellation into Stage 2 & Stage 3 hashing.
+- **Memoized `.onyxignore` & In-Memory JSON Caches (`whitelist.rs`, `snapshots.rs`, `history.rs`):** Added a 5-second directory-level `.onyxignore` cache and `OnceLock<Mutex<...>>` caches for Space Lens snapshots and cleanup history, eliminating redundant per-file `stat` syscalls and repeated disk JSON reads.
+- **Zero-Reflow Cursor Spotlight (`BentoCard.tsx`) & Vendor Chunk Splitting (`vite.config.ts`):** Invalidated cached `DOMRect` bounds cleanly on `mouseleave` + `resize`/`scroll` and isolated `lucide-react` into its own cached vendor bundle chunk.
+
+---
+
 ## [1.1.0] — 2026-11-26
 
 ### Added
@@ -36,7 +68,7 @@ All notable changes to **Onyx** will be documented in this file.
 
 ### Improved & Optimized
 - **Instant Cleanup & Progressive Non-Blocking Scans:** `move_to_trash` now uses pre-scanned `expectedBytes` instead of re-walking multi-gigabyte `node_modules` / `target` trees prior to deletion, and overview cards render progressively as each parallel scanner finishes.
-- **NTFS Junction & OneDrive Cloud-Placeholder Protection:** Skips NTFS reparse points (`FILE_ATTRIBUTE_REPARSE_POINT`) to prevent double-counting cycles and ignores unpinned OneDrive/iCloud cloud-only stubs (`FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`) during SHA-256 duplicate hashing so cloud files are neverhydrated unintentionally.
+- **NTFS Junction & OneDrive Cloud-Placeholder Protection:** Skips NTFS reparse points (`FILE_ATTRIBUTE_REPARSE_POINT`) to prevent double-counting cycles and ignores unpinned OneDrive/iCloud cloud-only stubs (`FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`) during SHA-256 duplicate hashing so cloud files are never hydrated unintentionally.
 - **Accurate Live CPU Load Telemetry & Bounded Memory Heaps:** Persisted a stateful `sysinfo::System` instance for real CPU delta percentages and switched Large Files & Extension scanners to bounded `BinaryHeap` top-K collectors.
 - **Multi-Drive Folder Picker & UI Polish:** Added instant drive pills (`C:\`, `D:\`, mounted volumes), `Up` button, and keyboard `Enter` navigation to the Scan Root modal, wired *Purge System Cache* in the Command Palette, and streamlined the application footer and header badges.
 

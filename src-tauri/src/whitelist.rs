@@ -1,11 +1,13 @@
 use crate::models::ProtectedPathEntry;
 use crate::safety::{normalize_path_str, onyx_app_data_dir, resolve_clean_path};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static WHITELIST_CACHE: OnceLock<Mutex<Vec<ProtectedPathEntry>>> = OnceLock::new();
+static ONYXIGNORE_CACHE: OnceLock<Mutex<(u64, HashMap<PathBuf, bool>)>> = OnceLock::new();
 
 fn whitelist_file_path() -> PathBuf {
     if let Some(dir) = onyx_app_data_dir() {
@@ -33,6 +35,10 @@ fn cache_lock() -> &'static Mutex<Vec<ProtectedPathEntry>> {
     WHITELIST_CACHE.get_or_init(|| Mutex::new(load_from_disk()))
 }
 
+fn onyxignore_cache_lock() -> &'static Mutex<(u64, HashMap<PathBuf, bool>)> {
+    ONYXIGNORE_CACHE.get_or_init(|| Mutex::new((0, HashMap::with_capacity(512))))
+}
+
 #[inline]
 fn canonical_compare_key(raw: &str) -> String {
     let norm = normalize_path_str(raw);
@@ -43,11 +49,27 @@ fn canonical_compare_key(raw: &str) -> String {
     }
 }
 
+#[inline]
+fn is_subpath_or_same(candidate: &str, prefix: &str) -> bool {
+    let cand = candidate.trim_end_matches('/');
+    let pref = prefix.trim_end_matches('/');
+    if cand == pref {
+        return true;
+    }
+    if cand.len() > pref.len() && cand.starts_with(pref) {
+        return cand.as_bytes().get(pref.len()) == Some(&b'/');
+    }
+    false
+}
+
 pub fn list_protected_paths() -> Vec<ProtectedPathEntry> {
     cache_lock().lock().map(|g| g.clone()).unwrap_or_default()
 }
 
-pub fn add_protected_path(raw_path: &str, custom_label: Option<String>) -> Result<Vec<ProtectedPathEntry>, String> {
+pub fn add_protected_path(
+    raw_path: &str,
+    custom_label: Option<String>,
+) -> Result<Vec<ProtectedPathEntry>, String> {
     let trimmed = raw_path.trim();
     if trimmed.is_empty() {
         return Err("Path cannot be empty".to_string());
@@ -72,7 +94,9 @@ pub fn add_protected_path(raw_path: &str, custom_label: Option<String>) -> Resul
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
-    let mut guard = cache_lock().lock().map_err(|_| "Whitelist lock poisoned".to_string())?;
+    let mut guard = cache_lock()
+        .lock()
+        .map_err(|_| "Whitelist lock poisoned".to_string())?;
     if !guard.iter().any(|e| canonical_compare_key(&e.path) == key) {
         guard.insert(
             0,
@@ -89,11 +113,12 @@ pub fn add_protected_path(raw_path: &str, custom_label: Option<String>) -> Resul
 
 pub fn remove_protected_path(raw_path: &str) -> Result<Vec<ProtectedPathEntry>, String> {
     let key_raw = canonical_compare_key(raw_path);
-    let key_resolved = canonical_compare_key(
-        &resolve_clean_path(Path::new(raw_path)).to_string_lossy(),
-    );
+    let key_resolved =
+        canonical_compare_key(&resolve_clean_path(Path::new(raw_path)).to_string_lossy());
 
-    let mut guard = cache_lock().lock().map_err(|_| "Whitelist lock poisoned".to_string())?;
+    let mut guard = cache_lock()
+        .lock()
+        .map_err(|_| "Whitelist lock poisoned".to_string())?;
     let prev_len = guard.len();
     guard.retain(|e| {
         let ek = canonical_compare_key(&e.path);
@@ -105,18 +130,53 @@ pub fn remove_protected_path(raw_path: &str) -> Result<Vec<ProtectedPathEntry>, 
     Ok(guard.clone())
 }
 
-/// Checks if `path` has a `.onyxignore` marker file inside itself or its immediate parent
-/// (for example, `my-app/.onyxignore` protects `my-app/node_modules` and `my-app/target`).
-pub fn has_onyxignore_marker(path: &Path) -> bool {
-    if path.join(".onyxignore").exists() {
-        return true;
+fn dir_has_onyxignore_cached(dir: &Path, now_bucket: u64) -> bool {
+    if let Ok(mut guard) = onyxignore_cache_lock().lock() {
+        if guard.0 != now_bucket || guard.1.len() > 8_192 {
+            guard.0 = now_bucket;
+            guard.1.clear();
+        }
+        if let Some(&cached) = guard.1.get(dir) {
+            return cached;
+        }
     }
+
+    let exists = dir.join(".onyxignore").is_file();
+
+    if let Ok(mut guard) = onyxignore_cache_lock().lock() {
+        if guard.0 == now_bucket {
+            guard.1.insert(dir.to_path_buf(), exists);
+        }
+    }
+    exists
+}
+
+/// Checks if `path` has a `.onyxignore` marker file inside itself (when directory)
+/// or inside its immediate parent directory, using a 5-second memoized cache to eliminate
+/// redundant `stat` syscalls during multi-thousand-file scans.
+pub fn has_onyxignore_marker(path: &Path) -> bool {
+    let now_bucket = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() / 5)
+        .unwrap_or(1);
+
     if let Some(parent) = path.parent() {
-        // Only check project parent if it's not a root or user home directory
-        if parent.parent().is_some() && parent.join(".onyxignore").exists() {
+        if parent.parent().is_some() && dir_has_onyxignore_cached(parent, now_bucket) {
             return true;
         }
     }
+
+    // Only probe `path/.onyxignore` when `path` has no file extension or is an actual directory
+    let looks_like_file = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| !ext.is_empty() && ext.len() <= 8)
+        .unwrap_or(false);
+
+    if !looks_like_file && path.is_dir() && dir_has_onyxignore_cached(path, now_bucket) {
+        return true;
+    }
+
     false
 }
 
@@ -146,14 +206,10 @@ pub fn is_path_str_in_whitelist(raw_path: &str) -> bool {
         if prot_key.is_empty() {
             continue;
         }
-        if target_key == prot_key {
-            return true;
-        }
-        // Protected directory also shields everything inside it, AND a protected child
-        // prevents deleting its ancestor folder blindly!
-        let prot_prefix = format!("{}/", prot_key.trim_end_matches('/'));
-        let target_prefix = format!("{}/", target_key.trim_end_matches('/'));
-        if target_key.starts_with(&prot_prefix) || prot_key.starts_with(&target_prefix) {
+        // Protected directory shields everything inside it, AND a protected child
+        // prevents deleting its ancestor folder blindly.
+        if is_subpath_or_same(&target_key, &prot_key) || is_subpath_or_same(&prot_key, &target_key)
+        {
             return true;
         }
     }
@@ -174,5 +230,14 @@ mod tests {
             canonical_compare_key("/home/user/work//"),
             "/home/user/work"
         );
+    }
+
+    #[test]
+    fn test_subpath_zero_alloc_check() {
+        assert!(is_subpath_or_same("/home/user/work/app", "/home/user/work"));
+        assert!(!is_subpath_or_same(
+            "/home/user/work2/app",
+            "/home/user/work"
+        ));
     }
 }

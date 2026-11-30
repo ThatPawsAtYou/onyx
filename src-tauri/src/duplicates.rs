@@ -8,6 +8,7 @@ use crate::whitelist::is_path_protected;
 use jwalk::WalkDirGeneric;
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs::File;
@@ -15,6 +16,11 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+thread_local! {
+    /// Zero-realloc 256 KB per-worker buffer reused across all Stage 3 SHA-256 digests.
+    static WORKER_HASH_BUF: RefCell<Vec<u8>> = RefCell::new(vec![0u8; 256 * 1024]);
+}
 
 #[derive(Clone)]
 struct CandidateFile {
@@ -39,9 +45,9 @@ fn modified_info(mtime: Option<SystemTime>) -> (u64, u64) {
     (secs, days)
 }
 
-/// Fast 16 KB stack-buffered edge fingerprint (first 8 KB + last 8 KB) to eliminate
-/// 99%+ of same-size non-duplicate files in a single microsecond I/O pass.
-fn compute_edge_signature(path: &Path, size: u64) -> Option<[u8; 32]> {
+/// Fast 24 KB stack-buffered Tri-Window fingerprint (head 8 KB + midpoint 8 KB + tail 8 KB)
+/// eliminating fixed-header/footer non-duplicates (ISOs, archives, SQLite DBs, videos) in microseconds.
+fn compute_tri_window_signature(path: &Path, size: u64) -> Option<[u8; 32]> {
     if is_scan_cancelled() {
         return None;
     }
@@ -53,6 +59,13 @@ fn compute_edge_signature(path: &Path, size: u64) -> Option<[u8; 32]> {
     let n1 = file.read(&mut buf).ok()?;
     hasher.update(&buf[..n1]);
 
+    if size > 24 * 1024 {
+        let mid_pos = (size / 2).saturating_sub(4096);
+        file.seek(SeekFrom::Start(mid_pos)).ok()?;
+        let n_mid = file.read(&mut buf).ok()?;
+        hasher.update(&buf[..n_mid]);
+    }
+
     if size > 8192 {
         let tail_pos = size.saturating_sub(8192);
         file.seek(SeekFrom::Start(tail_pos)).ok()?;
@@ -63,21 +76,32 @@ fn compute_edge_signature(path: &Path, size: u64) -> Option<[u8; 32]> {
     Some(hasher.finalize().into())
 }
 
-/// Full streaming SHA-256 digest using 128 KB chunks with per-chunk instant cancellation.
+/// Full streaming SHA-256 digest using thread-local 256 KB chunks with per-chunk instant cancellation.
 fn compute_full_sha256(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
     let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 128 * 1024];
-    loop {
-        if is_scan_cancelled() {
-            return None;
+
+    let completed = WORKER_HASH_BUF.with(|cell| {
+        let mut buf = cell.borrow_mut();
+        loop {
+            if is_scan_cancelled() {
+                return false;
+            }
+            let Ok(n) = file.read(&mut buf[..]) else {
+                return false;
+            };
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
         }
-        let n = file.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
+        true
+    });
+
+    if !completed {
+        return None;
     }
+
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(64);
     for b in digest {
@@ -232,11 +256,11 @@ pub fn scan_duplicate_files(
         .flatten()
         .collect();
 
-    // Stage 2: Parallel 16 KB edge signature check
+    // Stage 2: Parallel 24 KB Tri-Window signature check (Head + Mid + Tail)
     let edge_hashed: Vec<((u64, [u8; 32]), CandidateFile)> = same_size_candidates
         .into_par_iter()
         .filter_map(|cand| {
-            let sig = compute_edge_signature(&cand.path, cand.size_bytes)?;
+            let sig = compute_tri_window_signature(&cand.path, cand.size_bytes)?;
             Some(((cand.size_bytes, sig), cand))
         })
         .collect();
@@ -252,11 +276,12 @@ pub fn scan_duplicate_files(
         .flatten()
         .collect();
 
-    // Stage 3: Parallel full SHA-256 cryptographic verification
+    // Stage 3: Parallel full SHA-256 cryptographic verification using zero-realloc 256 KB thread buffers
     let full_hashed: Vec<((u64, String), CandidateFile)> = edge_survivors
         .into_par_iter()
         .filter_map(|cand| {
             let sha = compute_full_sha256(&cand.path)?;
+            add_scanned_batch(0, 0, Some(&cand.path.to_string_lossy()));
             Some(((cand.size_bytes, sha), cand))
         })
         .collect();
@@ -326,8 +351,8 @@ pub fn scan_duplicate_files(
     groups.sort_by(|a, b| b.wasted_bytes.cmp(&a.wasted_bytes));
     let total_wasted_bytes = groups.iter().map(|g| g.wasted_bytes).sum();
     let total_duplicate_files = groups.iter().map(|g| g.files.len() - 1).sum();
-    if groups.len() > 100 {
-        groups.truncate(100);
+    if groups.len() > 120 {
+        groups.truncate(120);
     }
 
     DuplicatesReport {
@@ -337,5 +362,33 @@ pub fn scan_duplicate_files(
         scanned_files,
         scanned_root: normalize_path_string(&scan_root),
         duration_ms: started.elapsed().as_millis(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn tri_window_distinguishes_midpoint_differences() {
+        let dir = std::env::temp_dir().join("onyx_dup_tri_test");
+        let _ = fs::create_dir_all(&dir);
+        let f1 = dir.join("a.bin");
+        let f2 = dir.join("b.bin");
+
+        let mut data1 = vec![0xAAu8; 64 * 1024];
+        let mut data2 = data1.clone();
+        data1[32 * 1024] = 0x01;
+        data2[32 * 1024] = 0x02;
+
+        fs::write(&f1, &data1).unwrap();
+        fs::write(&f2, &data2).unwrap();
+
+        let s1 = compute_tri_window_signature(&f1, data1.len() as u64).unwrap();
+        let s2 = compute_tri_window_signature(&f2, data2.len() as u64).unwrap();
+        assert_ne!(s1, s2);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

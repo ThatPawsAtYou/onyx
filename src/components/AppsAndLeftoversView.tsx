@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import { motion } from 'framer-motion';
+import * as Switch from '@radix-ui/react-switch';
 import {
   AppWindow,
   Check,
@@ -15,6 +16,7 @@ import {
   Layers,
   Loader2,
   Package,
+  Power,
   RefreshCw,
   Search,
   Shield,
@@ -25,13 +27,16 @@ import {
 import {
   AppsAndLeftoversReport,
   ContextMenuTarget,
+  StartupReport,
   TrashTarget,
 } from '../types/onyx';
 import { TranslationSet } from '../lib/i18n';
 import { cn, formatBytes } from '../lib/format';
 import {
+  fetchStartupItems,
   launchAppUninstaller,
   runAppsAndLeftoversScan,
+  toggleStartupItem,
 } from '../lib/bridge';
 import { BentoCard } from './BentoCard';
 import { SquircleIcon } from './SquircleIcon';
@@ -43,8 +48,11 @@ interface AppsAndLeftoversViewProps {
   onInspectSpaceLens: (path: string) => void;
   onRevealPath: (path: string) => void;
   onCleanTargets: (targets: TrashTarget[], category: string) => Promise<void>;
-  onOpenContextMenu: (e: React.MouseEvent, item: Omit<ContextMenuTarget, 'x' | 'y'>) => void;
-  onNotifyError: (msg: string) => void;
+  onOpenContextMenu: (
+    e: React.MouseEvent,
+    item: Omit<ContextMenuTarget, 'x' | 'y'>
+  ) => void;
+  onNotify: (msg: string, tone?: 'emerald' | 'indigo' | 'rose') => void;
   t: TranslationSet;
 }
 
@@ -56,22 +64,39 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
   onRevealPath,
   onCleanTargets,
   onOpenContextMenu,
-  onNotifyError,
+  onNotify,
   t,
 }) => {
-  const [subTab, setSubTab] = useState<'leftovers' | 'apps'>('leftovers');
+  const [subTab, setSubTab] = useState<'leftovers' | 'startup' | 'apps'>(
+    'leftovers'
+  );
   const [report, setReport] = useState<AppsAndLeftoversReport | null>(null);
+  const [startupReport, setStartupReport] = useState<StartupReport | null>(
+    null
+  );
   const [isScanning, setIsScanning] = useState<boolean>(true);
   const [isCleaning, setIsCleaning] = useState<boolean>(false);
+  const [togglingStartupId, setTogglingStartupId] = useState<string | null>(
+    null
+  );
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
   const [appSearch, setAppSearch] = useState<string>('');
   const deferredAppSearch = useDeferredValue(appSearch);
 
-  const loadReport = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     setIsScanning(true);
     try {
-      const res = await runAppsAndLeftoversScan(customRoot || undefined);
+      const [res, startRep] = await Promise.all([
+        runAppsAndLeftoversScan(customRoot || undefined),
+        fetchStartupItems().catch(() => ({
+          items: [],
+          enabledCount: 0,
+          highImpactCount: 0,
+          durationMs: 0,
+        })),
+      ]);
       setReport(res);
+      setStartupReport(startRep);
       const defaults = new Set<string>();
       for (const l of res.leftovers) {
         if (!l.isProtected && l.confidence === 'high') {
@@ -85,15 +110,15 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
       }
       setSelectedPaths(defaults);
     } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : String(err));
+      onNotify(err instanceof Error ? err.message : String(err), 'rose');
     } finally {
       setIsScanning(false);
     }
-  }, [customRoot, onNotifyError]);
+  }, [customRoot, onNotify]);
 
   useEffect(() => {
-    loadReport();
-  }, [loadReport]);
+    loadAll();
+  }, [loadAll]);
 
   const toggleSelect = (path: string, isProt: boolean) => {
     if (isProt) return;
@@ -121,7 +146,8 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
     }> = [];
 
     for (const r of report.redistItems) {
-      const prot = Boolean(r.isProtected) || protectedSet.has(r.path.toLowerCase());
+      const prot =
+        Boolean(r.isProtected) || protectedSet.has(r.path.toLowerCase());
       out.push({
         id: r.id,
         kind: 'redist',
@@ -177,6 +203,18 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
     );
   }, [report, deferredAppSearch]);
 
+  const filteredStartup = useMemo(() => {
+    const list = startupReport?.items ?? [];
+    const q = deferredAppSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.command.toLowerCase().includes(q) ||
+        s.source.toLowerCase().includes(q)
+    );
+  }, [startupReport, deferredAppSearch]);
+
   const handleCleanSelected = async () => {
     const targets: TrashTarget[] = combinedCleanable
       .filter((x) => !x.isProtected && selectedPaths.has(x.path))
@@ -189,7 +227,7 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
     setIsCleaning(true);
     try {
       await onCleanTargets(targets, 'leftovers');
-      await loadReport();
+      await loadAll();
     } finally {
       setIsCleaning(false);
     }
@@ -199,7 +237,20 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
     try {
       await launchAppUninstaller(cmd);
     } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : String(err));
+      onNotify(err instanceof Error ? err.message : String(err), 'rose');
+    }
+  };
+
+  const handleToggleStartup = async (id: string, nextEnabled: boolean) => {
+    setTogglingStartupId(id);
+    try {
+      const updated = await toggleStartupItem(id, nextEnabled);
+      setStartupReport(updated);
+      onNotify(t.toastStartupUpdated, 'indigo');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), 'rose');
+    } finally {
+      setTogglingStartupId(null);
     }
   };
 
@@ -222,7 +273,7 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Sub-Tab Switcher */}
+            {/* 3-Way Sub-Tab Switcher */}
             <div className="flex items-center gap-1 rounded-full border border-white/10 bg-[#050507] p-1">
               <button
                 type="button"
@@ -240,6 +291,24 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
                   ({combinedCleanable.length})
                 </span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setSubTab('startup')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                  subTab === 'startup'
+                    ? 'bg-white text-black'
+                    : 'text-zinc-400 hover:text-white'
+                )}
+              >
+                <Power size={12} />
+                <span>{t.tabStartup}</span>
+                <span className="font-mono text-[10px] opacity-75">
+                  ({startupReport?.items.length ?? 0})
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setSubTab('apps')}
@@ -268,32 +337,52 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
             <motion.button
               type="button"
               whileTap={{ scale: 0.95 }}
-              onClick={loadReport}
+              onClick={loadAll}
               className="rounded-full border border-white/10 bg-white/[0.03] p-2 text-zinc-400 hover:border-white/25 hover:text-white"
             >
-              <RefreshCw size={13} className={cn(isScanning && 'animate-spin')} />
+              <RefreshCw
+                size={13}
+                className={cn(isScanning && 'animate-spin')}
+              />
             </motion.button>
           </div>
         </div>
 
         {/* KPI Cards */}
-        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-4">
           <div className="rounded-[15px] border border-white/[0.08] bg-[#050507]/85 p-3.5">
-            <span className="text-[11px] text-zinc-500">{t.leftoversFoundLabel}</span>
-            <p className="mt-1 font-mono text-[22px] font-semibold text-white tabular-nums">
+            <span className="text-[11px] text-zinc-500">
+              {t.leftoversFoundLabel}
+            </span>
+            <p className="mt-1 font-mono text-[20px] font-semibold text-white tabular-nums">
               {formatBytes(totalReclaimable, 2)}
             </p>
           </div>
           <div className="rounded-[15px] border border-white/[0.08] bg-[#050507]/85 p-3.5">
-            <span className="text-[11px] text-zinc-500">{t.installedCountLabel}</span>
-            <p className="mt-1 font-mono text-[22px] font-semibold text-indigo-300 tabular-nums">
+            <span className="text-[11px] text-zinc-500">
+              {t.startupEnabledLabel}
+            </span>
+            <p className="mt-1 font-mono text-[20px] font-semibold text-cyan-300 tabular-nums">
+              {startupReport?.enabledCount ?? 0}{' '}
+              <span className="text-xs font-normal text-zinc-500">
+                / {startupReport?.items.length ?? 0}
+              </span>
+            </p>
+          </div>
+          <div className="rounded-[15px] border border-white/[0.08] bg-[#050507]/85 p-3.5">
+            <span className="text-[11px] text-zinc-500">
+              {t.installedCountLabel}
+            </span>
+            <p className="mt-1 font-mono text-[20px] font-semibold text-indigo-300 tabular-nums">
               {report?.apps.length ?? 0}
             </p>
           </div>
           <div className="flex items-center justify-between rounded-[15px] border border-white/10 bg-[#050507]/85 p-3.5">
             <div>
-              <span className="text-[11px] text-zinc-500">{t.selectedLabel}</span>
-              <p className="mt-1 font-mono text-[20px] font-semibold text-emerald-400 tabular-nums">
+              <span className="text-[11px] text-zinc-500">
+                {t.selectedLabel}
+              </span>
+              <p className="mt-1 font-mono text-[19px] font-semibold text-emerald-400 tabular-nums">
                 {formatBytes(selectedBytes, 2)}
               </p>
             </div>
@@ -303,7 +392,7 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
               disabled={isCleaning || selectedBytes === 0}
               onClick={handleCleanSelected}
               className={cn(
-                'inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold transition-all',
+                'inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold transition-all',
                 selectedBytes > 0 && !isCleaning
                   ? 'bg-white text-black hover:bg-zinc-200'
                   : 'cursor-not-allowed border border-white/10 bg-zinc-900 text-zinc-500'
@@ -314,7 +403,7 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
               ) : (
                 <Trash2 size={13} />
               )}
-              <span>{t.cleanLeftoversBtn}</span>
+              <span>{t.cleanSelected}</span>
             </motion.button>
           </div>
         </div>
@@ -343,7 +432,8 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
           ) : (
             <div className="max-h-[470px] space-y-2 overflow-y-auto pr-1">
               {combinedCleanable.map((item) => {
-                const checked = !item.isProtected && selectedPaths.has(item.path);
+                const checked =
+                  !item.isProtected && selectedPaths.has(item.path);
                 return (
                   <div
                     key={item.id}
@@ -433,7 +523,9 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
                           onToggleProtect(item.path, item.isProtected);
                         }}
                         title={
-                          item.isProtected ? t.ctxUnprotectPath : t.ctxProtectPath
+                          item.isProtected
+                            ? t.ctxUnprotectPath
+                            : t.ctxProtectPath
                         }
                         className={cn(
                           'rounded-lg border p-1.5 transition-all',
@@ -460,6 +552,125 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
               })}
             </div>
           )
+        ) : subTab === 'startup' ? (
+          /* Startup & Autorun Manager */
+          <div>
+            <div className="relative mb-3">
+              <Search
+                size={13}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
+              />
+              <input
+                type="text"
+                value={appSearch}
+                onChange={(e) => setAppSearch(e.target.value)}
+                placeholder={t.searchAppsPlaceholder}
+                className="w-full rounded-[13px] border border-white/10 bg-[#050507] py-2 pl-9 pr-3.5 text-xs text-zinc-200 placeholder-zinc-600 focus:border-white/25 focus:outline-none"
+              />
+            </div>
+
+            {filteredStartup.length === 0 ? (
+              <div className="flex h-56 flex-col items-center justify-center text-center">
+                <SquircleIcon icon={Power} tone="cyan" size="lg" />
+                <p className="mt-3 text-sm font-medium text-zinc-200">
+                  {t.startupEmptyTitle}
+                </p>
+                <p className="mt-1 max-w-md text-xs text-zinc-500">
+                  {t.startupEmptyDesc}
+                </p>
+              </div>
+            ) : (
+              <div className="max-h-[430px] space-y-2 overflow-y-auto pr-1">
+                {filteredStartup.map((item) => {
+                  const impactTone =
+                    item.impact === 'high'
+                      ? 'border-rose-400/30 bg-rose-500/12 text-rose-200'
+                      : item.impact === 'medium'
+                        ? 'border-amber-400/30 bg-amber-500/12 text-amber-200'
+                        : 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200';
+                  const impactLabel =
+                    item.impact === 'high'
+                      ? t.startupImpactHigh
+                      : item.impact === 'medium'
+                        ? t.startupImpactMedium
+                        : t.startupImpactLow;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={cn(
+                        'flex items-center justify-between gap-3 rounded-[14px] border px-3.5 py-2.5 transition-colors',
+                        item.enabled
+                          ? 'border-white/[0.09] bg-[#050507]/85'
+                          : 'border-white/[0.05] bg-transparent opacity-60'
+                      )}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <SquircleIcon
+                          icon={Power}
+                          tone={item.enabled ? 'cyan' : 'obsidian'}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-[13px] font-medium text-zinc-100">
+                              {item.name}
+                            </span>
+                            <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                              {item.source}
+                            </span>
+                            <span
+                              className={cn(
+                                'rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
+                                impactTone
+                              )}
+                            >
+                              {impactLabel}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500 max-w-[520px]">
+                            {item.command}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2.5">
+                        {item.executablePath && (
+                          <button
+                            type="button"
+                            onClick={() => onRevealPath(item.executablePath!)}
+                            className="rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-zinc-400 hover:border-white/25 hover:text-white"
+                            title={t.revealFolder}
+                          >
+                            <FolderOpen size={12} />
+                          </button>
+                        )}
+
+                        {!item.canToggle && (
+                          <span className="rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[10px] text-zinc-500">
+                            {t.startupSystemReadOnly}
+                          </span>
+                        )}
+
+                        <Switch.Root
+                          checked={item.enabled}
+                          disabled={
+                            !item.canToggle || togglingStartupId === item.id
+                          }
+                          onCheckedChange={(checked) =>
+                            handleToggleStartup(item.id, checked)
+                          }
+                          className="relative h-5 w-9 cursor-pointer rounded-full border border-white/15 bg-zinc-900 transition-colors data-[state=checked]:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <Switch.Thumb className="block h-3.5 w-3.5 translate-x-0.5 rounded-full bg-zinc-400 transition-transform duration-200 data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-zinc-950" />
+                        </Switch.Root>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         ) : (
           /* Installed Applications Inventory */
           <div>
@@ -496,7 +707,9 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
                       </div>
                       <p className="mt-0.5 truncate text-[11px] text-zinc-500">
                         {app.publisher}
-                        {app.installLocation ? ` · ${app.installLocation}` : ''}
+                        {app.installLocation
+                          ? ` · ${app.installLocation}`
+                          : ''}
                       </p>
                     </div>
                   </div>
@@ -511,7 +724,9 @@ export const AppsAndLeftoversView: React.FC<AppsAndLeftoversViewProps> = ({
                       <>
                         <button
                           type="button"
-                          onClick={() => onInspectSpaceLens(app.installLocation!)}
+                          onClick={() =>
+                            onInspectSpaceLens(app.installLocation!)
+                          }
                           className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] text-zinc-300 hover:border-cyan-400/35 hover:text-cyan-200"
                         >
                           <Layers size={11} />

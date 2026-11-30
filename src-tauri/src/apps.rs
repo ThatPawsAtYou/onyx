@@ -390,6 +390,7 @@ mod win_reg {
         let targets = [
             r"Software\Classes\Directory\shell\Onyx",
             r"Software\Classes\Directory\Background\shell\Onyx",
+            r"Software\Classes\Drive\shell\Onyx",
         ];
 
         unsafe {

@@ -8,39 +8,46 @@ import { formatBytes, formatCompactCount } from '../lib/format';
 
 interface ScanProgressBarProps {
   active: boolean;
+  viewKey?: string;
   t: TranslationSet;
 }
 
-export const ScanProgressBar: React.FC<ScanProgressBarProps> = ({ active, t }) => {
+export const ScanProgressBar: React.FC<ScanProgressBarProps> = ({
+  active,
+  viewKey,
+  t,
+}) => {
   const [progress, setProgress] = useState<ScanProgress | null>(null);
   const [stopping, setStopping] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!active) {
-      setProgress(null);
-      setStopping(false);
-      return;
-    }
-
     let cancelled = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
     const poll = async () => {
       try {
         const res = await fetchScanProgress();
-        if (!cancelled) {
-          setProgress(res);
+        if (cancelled) return;
+        setProgress(res);
+        if (!res.isRunning) {
+          setStopping(false);
         }
       } catch {
         // ignore transient polling error
       }
     };
 
+    // Poll fast (240ms) when an overview scan is active or right after switching views,
+    // and keep a lightweight 900ms heartbeat so sub-view scans (Space Lens, Duplicates, AI) also display live progress!
     poll();
-    const timer = setInterval(poll, 240);
+    const intervalMs = active || progress?.isRunning ? 240 : 900;
+    timer = setInterval(poll, intervalMs);
+
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
     };
-  }, [active]);
+  }, [active, viewKey, progress?.isRunning]);
 
   const handleStop = async () => {
     setStopping(true);
@@ -51,11 +58,11 @@ export const ScanProgressBar: React.FC<ScanProgressBarProps> = ({ active, t }) =
     }
   };
 
-  const show = active && progress && (progress.isRunning || progress.filesScanned > 0);
+  const show = Boolean(progress?.isRunning) || (active && (progress?.filesScanned ?? 0) > 0);
 
   return (
     <AnimatePresence>
-      {show && (
+      {show && progress && (
         <motion.div
           initial={{ opacity: 0, height: 0, marginBottom: 0 }}
           animate={{ opacity: 1, height: 'auto', marginBottom: 14 }}
@@ -64,10 +71,18 @@ export const ScanProgressBar: React.FC<ScanProgressBarProps> = ({ active, t }) =
         >
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-indigo-400/25 bg-indigo-500/[0.07] px-4 py-2 text-xs">
             <div className="flex min-w-0 items-center gap-2.5">
-              <Loader2 size={13} className="shrink-0 animate-spin text-indigo-300" />
+              <Loader2
+                size={13}
+                className="shrink-0 animate-spin text-indigo-300"
+              />
               <span className="font-medium text-indigo-200">
                 {t.liveProgressScanning}
               </span>
+              {progress.phase && (
+                <span className="rounded border border-indigo-400/25 bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200">
+                  {progress.phase}
+                </span>
+              )}
               {progress.filesScanned > 0 && (
                 <span className="font-mono text-[11px] text-zinc-300 tabular-nums">
                   {formatCompactCount(progress.filesScanned)} {t.filesUnit} ·{' '}

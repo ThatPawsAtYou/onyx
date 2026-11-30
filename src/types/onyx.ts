@@ -270,6 +270,85 @@ export interface ShellIntegrationStatus {
   startupPath?: string | null;
 }
 
+export type AiStorageCategory =
+  | 'ai_models'
+  | 'headless_browsers'
+  | 'sdk_toolchains'
+  | 'containers_vms';
+
+export interface AiStorageItem {
+  id: string;
+  category: AiStorageCategory | string;
+  ecosystem: string;
+  title: string;
+  subtitle: string;
+  path: string;
+  cleanContentsOnly: boolean;
+  sizeBytes: number;
+  fileCount: number;
+  modifiedDaysAgo: number;
+  isVirtualDisk: boolean;
+  compactHint?: string | null;
+  safeAutoSelect: boolean;
+  isProtected: boolean;
+}
+
+export interface AiStorageReport {
+  items: AiStorageItem[];
+  totalReclaimableBytes: number;
+  totalVirtualDiskBytes: number;
+  durationMs: number;
+}
+
+export interface StartupItem {
+  id: string;
+  name: string;
+  command: string;
+  executablePath?: string | null;
+  source: string;
+  scope: 'user' | 'system' | string;
+  enabled: boolean;
+  canToggle: boolean;
+  impact: 'high' | 'medium' | 'low' | string;
+}
+
+export interface StartupReport {
+  items: StartupItem[];
+  enabledCount: number;
+  highImpactCount: number;
+  durationMs: number;
+}
+
+export type HygieneCategory =
+  | 'empty_dir'
+  | 'broken_symlink'
+  | 'os_clutter'
+  | 'temp_logs';
+
+export interface HygieneItem {
+  id: string;
+  category: HygieneCategory | string;
+  name: string;
+  path: string;
+  parentDir: string;
+  isDir: boolean;
+  sizeBytes: number;
+  modifiedDaysAgo: number;
+  isProtected: boolean;
+}
+
+export interface HygieneReport {
+  items: HygieneItem[];
+  totalBytes: number;
+  totalCount: number;
+  emptyDirsCount: number;
+  brokenLinksCount: number;
+  osClutterCount: number;
+  tempLogsCount: number;
+  scannedRoot: string;
+  durationMs: number;
+}
+
 export interface ContextMenuTarget {
   x: number;
   y: number;
@@ -283,6 +362,7 @@ export interface ContextMenuTarget {
 export type ActiveView =
   | 'dashboard'
   | 'spacelens'
+  | 'ai'
   | 'duplicates'
   | 'apps'
   | 'analytics';

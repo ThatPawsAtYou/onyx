@@ -308,3 +308,85 @@ pub struct ShellIntegrationStatus {
     pub context_menu_enabled: bool,
     pub startup_path: Option<String>,
 }
+
+/// New in v1.2.0: AI Models, Headless Browsers, SDK Toolchains & Container Storage Radar
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiStorageItem {
+    pub id: String,
+    pub category: String,
+    pub ecosystem: String,
+    pub title: String,
+    pub subtitle: String,
+    pub path: String,
+    pub clean_contents_only: bool,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub modified_days_ago: u64,
+    pub is_virtual_disk: bool,
+    pub compact_hint: Option<String>,
+    pub safe_auto_select: bool,
+    pub is_protected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiStorageReport {
+    pub items: Vec<AiStorageItem>,
+    pub total_reclaimable_bytes: u64,
+    pub total_virtual_disk_bytes: u64,
+    pub duration_ms: u128,
+}
+
+/// New in v1.2.0: Startup & Background Autorun Manager
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupItem {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub executable_path: Option<String>,
+    pub source: String,
+    pub scope: String,
+    pub enabled: bool,
+    pub can_toggle: bool,
+    pub impact: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupReport {
+    pub items: Vec<StartupItem>,
+    pub enabled_count: usize,
+    pub high_impact_count: usize,
+    pub duration_ms: u128,
+}
+
+/// New in v1.2.0: Workspace Hygiene & Clutter Scanner (empty dirs, broken symlinks, OS metadata, crash dumps)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HygieneItem {
+    pub id: String,
+    pub category: String,
+    pub name: String,
+    pub path: String,
+    pub parent_dir: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub modified_days_ago: u64,
+    pub is_protected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HygieneReport {
+    pub items: Vec<HygieneItem>,
+    pub total_bytes: u64,
+    pub total_count: usize,
+    pub empty_dirs_count: usize,
+    pub broken_links_count: usize,
+    pub os_clutter_count: usize,
+    pub temp_logs_count: usize,
+    pub scanned_root: String,
+    pub duration_ms: u128,
+}

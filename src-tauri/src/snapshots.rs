@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -15,6 +16,8 @@ pub struct StoredDirectorySnapshot {
     pub total_bytes: u64,
     pub children: HashMap<String, u64>,
 }
+
+static SNAPSHOTS_CACHE: OnceLock<Mutex<Vec<StoredDirectorySnapshot>>> = OnceLock::new();
 
 fn snapshots_file_path() -> PathBuf {
     if let Some(dir) = onyx_app_data_dir() {
@@ -33,7 +36,7 @@ fn normalize_key(path: &str) -> String {
     }
 }
 
-fn load_all_snapshots() -> Vec<StoredDirectorySnapshot> {
+fn load_snapshots_from_disk() -> Vec<StoredDirectorySnapshot> {
     let p = snapshots_file_path();
     let Ok(raw) = fs::read_to_string(p) else {
         return Vec::new();
@@ -47,19 +50,28 @@ fn save_all_snapshots(list: &[StoredDirectorySnapshot]) {
     }
 }
 
+fn snapshots_lock() -> &'static Mutex<Vec<StoredDirectorySnapshot>> {
+    SNAPSHOTS_CACHE.get_or_init(|| Mutex::new(load_snapshots_from_disk()))
+}
+
 pub fn get_snapshot_for_path(target_path: &str) -> Option<StoredDirectorySnapshot> {
     let key = normalize_key(target_path);
-    load_all_snapshots()
-        .into_iter()
+    let guard = snapshots_lock().lock().ok()?;
+    guard
+        .iter()
         .find(|s| normalize_key(&s.target_path) == key)
+        .cloned()
 }
 
 pub fn list_snapshots_meta() -> Vec<StorageSnapshotMeta> {
-    load_all_snapshots()
-        .into_iter()
+    let Ok(guard) = snapshots_lock().lock() else {
+        return Vec::new();
+    };
+    guard
+        .iter()
         .map(|s| StorageSnapshotMeta {
-            id: s.id,
-            target_path: s.target_path,
+            id: s.id.clone(),
+            target_path: s.target_path.clone(),
             timestamp_unix: s.timestamp_unix,
             total_bytes: s.total_bytes,
             child_count: s.children.len(),
@@ -72,7 +84,8 @@ pub fn upsert_snapshot_from_nodes(
     total_bytes: u64,
     nodes: &[SpaceNode],
 ) -> StorageSnapshotMeta {
-    let clean_target = normalize_path_str(&resolve_clean_path(Path::new(target_path)).to_string_lossy());
+    let clean_target =
+        normalize_path_str(&resolve_clean_path(Path::new(target_path)).to_string_lossy());
     let target_key = normalize_key(&clean_target);
     let now_unix = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -100,22 +113,28 @@ pub fn upsert_snapshot_from_nodes(
         child_count: snap.children.len(),
     };
 
-    let mut all = load_all_snapshots();
-    all.retain(|s| normalize_key(&s.target_path) != target_key);
-    all.insert(0, snap);
-    if all.len() > 30 {
-        all.truncate(30);
+    if let Ok(mut all) = snapshots_lock().lock() {
+        all.retain(|s| normalize_key(&s.target_path) != target_key);
+        all.insert(0, snap);
+        if all.len() > 40 {
+            all.truncate(40);
+        }
+        save_all_snapshots(&all);
     }
-    save_all_snapshots(&all);
 
     meta
 }
 
 pub fn delete_snapshot_for_path(target_path: &str) -> Result<(), String> {
     let key = normalize_key(target_path);
-    let mut all = load_all_snapshots();
+    let mut all = snapshots_lock()
+        .lock()
+        .map_err(|_| "Snapshots lock poisoned".to_string())?;
+    let prev = all.len();
     all.retain(|s| normalize_key(&s.target_path) != key);
-    save_all_snapshots(&all);
+    if all.len() != prev {
+        save_all_snapshots(&all);
+    }
     Ok(())
 }
 

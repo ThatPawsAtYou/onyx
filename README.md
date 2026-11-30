@@ -3,10 +3,10 @@
 
   # Onyx
 
-  **High-Performance Desktop Disk Space Analyzer & System Cleaner**  
+  **High-Performance Desktop Disk Space Analyzer, AI/SDK Cache Cleaner & System Utility**  
   *Native Multi-Threaded Rust Engine & Obsidian Bento UI for Windows, Linux & macOS*
 
-  [![Release](https://img.shields.io/badge/Release-v1.1.0-10B981?style=flat-square)](https://github.com/ThatPawsAtYou/onyx/releases/latest)
+  [![Release](https://img.shields.io/badge/Release-v1.2.0-10B981?style=flat-square)](https://github.com/ThatPawsAtYou/onyx/releases/latest)
   [![Tauri v2](https://img.shields.io/badge/Tauri-v2.0-FFC131?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app/)
   [![Rust](https://img.shields.io/badge/Rust-1.77%2B-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
   [![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
@@ -17,14 +17,14 @@
 ---
 
 <div align="center">
-  <img src="./docs/screenshots/01-overview-dashboard.png" alt="Onyx v1.1.0 Overview Bento Dashboard" width="100%" />
+  <img src="./docs/screenshots/01-overview-dashboard.png" alt="Onyx Overview Bento Dashboard" width="100%" />
 </div>
 
 ---
 
 ## Screenshots
 
-| Space Lens — Treemap & Storage Diff | Installed Apps & Orphaned Leftover Hunter |
+| Space Lens — Treemap, Sunburst & Storage Diff | Installed Apps, Startup Manager & Leftover Hunter |
 | :---: | :---: |
 | <img src="./docs/screenshots/02-space-lens-treemap.png" alt="Space Lens Directory Treemap and Storage Diff" width="100%" /> | <img src="./docs/screenshots/07-apps-and-leftovers.png" alt="Installed Apps and Orphaned Leftover Hunter" width="100%" /> |
 | **Smart Duplicate Finder (`SHA-256`)** | **Analytics & Cleanup Audit Log** |
@@ -36,82 +36,84 @@
 
 ## Overview
 
-**Onyx** is a fast, native, cross-platform desktop utility for analyzing disk usage, tracking folder growth over time, hunting orphaned application leftovers, and safely reclaiming gigabytes of wasted storage. Engineered at the intersection of systems-level **Rust** performance and modern **Framer / Linear / Raycast** dark-mode craft, Onyx replaces cluttered legacy file tables with an interactive **Bento Grid** canvas (`#050505`), tactile spring animations, and work-stealing parallel filesystem traversal (`jwalk` + `rayon` + `walkdir` + `sha2`).
+**Onyx** is a fast, native, cross-platform desktop utility for analyzing disk usage, profiling local AI/LLM & developer toolchains, managing OS startup items, tracking folder growth over time, and safely reclaiming tens of gigabytes of wasted storage. Engineered at the intersection of systems-level **Rust** performance and modern **Framer / Linear / Raycast** dark-mode craft, Onyx replaces cluttered legacy file tables with an interactive **Obsidian Bento** canvas (`#050505`), tactile spring animations, and work-stealing parallel filesystem traversal (`jwalk` + `rayon` + `walkdir` + `sha2`).
 
 Onyx runs **100% locally** against real operating system telemetry with zero external network calls, zero ads, and strict OS Recycle Bin / Trash + Protected Whitelist guardrails. Out of the box, the interface defaults to **English (`EN`)** and includes a one-click in-app language toggle for **Russian (`RU`)**.
 
 ---
 
-## What's New in `v1.1.0`
+## What's New in `v1.2.0`
 
-1. **Storage Snapshots & Diff Mode ("Where Did My Space Go?"):** Space Lens automatically captures lightweight local directory snapshots and highlights exact folder growth (`+28.0 MB` in rose) or shrinkage (`-1.4 GB` in emerald) since your last baseline, complete with **`Changed Only`** filtering and **`Update Snapshot`** controls.
-2. **Gaming, GPU Shader & Messenger Cache Cleaner:** Safe, session-preserving cache cleanup for **DirectX (`D3DSCache`)**, **NVIDIA (`DXCache`/`GLCache`)**, **AMD (`DxCache`)**, **Mesa**, **Steam (`depotcache`/`shadercache`)**, **Epic Games**, **Battle.net**, **EA**, **Riot**, **Telegram Desktop** media caches, **Discord**, **Slack**, **Spotify**, **VS Code**, **Figma**, and **Adobe Media Cache** — without ever touching logins, sessions, or game saves.
-3. **Installed Apps & Orphaned Leftover Hunter (`Apps & Leftovers`):** Lists installed applications (`HKCU`/`HKLM` Windows Registry or Linux `.desktop`/Flatpak/Snap), detects orphaned `AppData`/`~/.config` folders left behind by uninstalled software, surfaces duplicate **`_CommonRedist`** game installers (`DirectX` / `VC++`), and launches native uninstallers directly.
-4. **Protected Paths Whitelist & `.onyxignore`:** Pin any folder or file to your Protected Whitelist (via the Shield icon, Right-Click menu, or Settings) or drop a `.onyxignore` file into any project root — Onyx will never select or recycle protected paths.
-5. **Windows Explorer `"Inspect in Onyx"`, Drag & Drop, Right-Click Menu & Live Stop:**
-   - One-click **`"Inspect in Onyx"`** Windows Explorer folder context menu toggle (`HKCU`, zero admin/UAC required).
-   - **Drag & Drop** any folder onto the Onyx window to inspect it immediately in Space Lens.
-   - Custom in-app **Right-Click Context Menu** (*Inspect in Space Lens*, *Reveal in Explorer*, *Copy Full Path*, *Protect Path*, *Move to Recycle Bin*).
-   - **Live Cancellable Scan Progress Bar** with real-time file/byte counters and instant **`Stop`** cancellation.
-6. **WSL2 & Docker Virtual Disk (`.vhdx`) Detector:** Automatically flags bloated `ext4.vhdx` / Docker virtual disks in Large Files, prevents accidental deletion of your Linux/container filesystem, and provides a one-click **`Copy Shrink Cmd`** button (`wsl --shutdown ; Optimize-VHD ...`) to compact reclaimed space safely.
+1. **AI Models, SDK Toolchains & Workspace Hygiene (`AI & Hygiene` View):**
+   - Dedicated primary workspace tab auditing multi-gigabyte local AI weights and developer stores: **Ollama (`~/.ollama/models`)**, **HuggingFace Hub**, **LM Studio**, **GPT4All**, **PyTorch / Torch Hub**, **Whisper**, **Codeium / Windsurf**, **Playwright (`ms-playwright`)**, **Cypress**, **Puppeteer**, **Cargo Registry/Git**, **pnpm Store**, **Bun**, **Yarn Berry**, **Maven (`.m2`)**, **NuGet**, **Astral `uv`**, **Go `pkg/mod`**, **Conda `pkgs`**, **Docker/Podman** build caches, and **WSL2/Docker `.vhdx`** virtual disks.
+   - **Workspace Hygiene Scanner:** Hunts unfinished browser downloads (`.crdownload`, `.part`, `.opdownload`), crash dumps (`.dmp`), orphaned Windows Installer patches, `.DS_Store`/`Thumbs.db` clutter, and dangling broken symlinks.
+2. **Smart Storage Health Score & 1-Click Autopilot Sweep (`SmartHealthBanner`):**
+   - Computes a live **0–100 Storage Health Index** (`A+` / `A` / `B` / `C`) combining free volume headroom and reclaimable cache pressure.
+   - Includes a **1-Click Smart Autopilot Sweep** review dialog that batches 100% safe OS/GPU/browser caches, inactive (>14d) build artifacts, and safe SDK caches into a single Recycle Bin transaction while leaving source code, logins, and active AI weights untouched.
+3. **Startup & Autorun Manager (`Apps & Startup`):**
+   - Enumerates and toggles login startup entries in real time across Windows Registry (`HKCU\...\Run` + `StartupApproved\Run` binary state), Windows Startup Folder (`.lnk` <-> `.lnk.onyx_disabled`), Linux XDG Autostart (`~/.config/autostart/*.desktop`), and macOS `LaunchAgents` — zero Administrator/UAC elevation required.
+4. **Space Lens v2 — Interactive Radial Sunburst Ring + Multi-Select Batch Clean:**
+   - Switch instantaneously between **Bento Treemap** and **SVG Radial Sunburst Ring** visualizations (`64` proportional nodes, `24` top file extensions), filter folders locally, select multiple directories/files for batched Recycle Bin cleanup, and navigate up via `Backspace` or `Alt+↑`.
+5. **Engine Speed & Critical Safety Upgrades:**
+   - **Batched Recycle Bin Transactions (`cleaner.rs`):** Sends up to thousands of paths in a **single** Win32 `IFileOperation` COM batch (Windows) or `trash::delete_all` call (Linux/macOS), making multi-item cleanups up to **10–25× faster** with automatic per-item fallback.
+   - **Scoped Game/Launcher Cache Unblocking (`safety.rs`):** Fixed a `v1.1.0` edge case where Steam (`depotcache`/`shadercache`/`_CommonRedist`) and Battle.net caches inside `C:\Program Files (x86)` or `C:\ProgramData` were blocked by the blanket `Program Files` guard, while also adding explicit backend deletion protection for `.vhdx`/`.vmdk`/`.qcow2` virtual disks.
+   - **Tri-Window 24 KB Pre-Hash + 256 KB Thread-Local SHA-256 (`duplicates.rs`):** Samples first 8 KB + **middle 8 KB** + last 8 KB (eliminating collisions on identically-sized ISO/video/VM containers) and hashes full files through reusable `256 KB` `thread_local!` buffers with live cancellation & progress reporting.
+   - **Memoized `.onyxignore` & In-Memory State Caches (`whitelist.rs`, `snapshots.rs`, `history.rs`):** Eliminates redundant `stat` syscalls per file during deep scans and serves Space Lens snapshot diffs from memory in microseconds.
 
 ---
 
 ## Core Capabilities
 
 ### 1. Modular Bento Overview Dashboard
+- **Smart Storage Health & Autopilot (`SmartHealthBanner`):** Live health score gauge, breakdown pills across Dev Artifacts, OS/GPU Caches, and AI/SDK Stores, plus one-click Autopilot preview & Recycle Bin sweep.
 - **Drives & Storage (`StorageGaugeCard`):** Orbital circular capacity gauge, instant partition switcher (`C:\`, `D:\`, `/`, removable NVMe/USB drives), multi-segment usage breakdown bar, and live **RAM**, **CPU load**, and **OS uptime** telemetry.
-- **Dev & Game Junk Cleaner (`DevJunkCard`):** Parallel scanner targeting heavy build and game redistributable artifacts:
-  - `node_modules` (Node.js / npm / pnpm / Bun)
-  - `target` (Rust / Cargo — validated against `Cargo.toml`)
-  - `.venv`, `venv`, `__pycache__`, `.pytest_cache`, `.ruff_cache` (Python)
-  - `Docker` build caches, `.gradle`, `Pods` (CocoaPods), `DerivedData`, `.next`, `.turbo`
-  - `_CommonRedist` / `Redist` (Steam / Epic duplicate DirectX & VC++ installers)
-  - Includes a **Smart Project Age Filter** (*Any age*, *Older > 7d*, *Older > 30d*) and `.onyxignore` support.
-- **System, Gaming & GPU Cache (`SystemCacheCard`):** Category filter tabs (*All*, *GPU & Gaming*, *Apps & Chat*, *Browsers & OS*), granular `Radix Switch` toggles, and an animated **Purge** module tracking reclaimed gigabytes.
+- **Dev & Game Junk Cleaner (`DevJunkCard`):** Parallel scanner targeting heavy build and game redistributable artifacts (`node_modules`, Rust `target`, `.venv`/`__pycache__`/`.mypy_cache`, `.next`, `.nuxt`, `.svelte-kit`, `.astro`, `.angular`, `.vite`, `.parcel-cache`, `.turbo`, `CMakeFiles`, `.terraform`, `Zig`, `_CommonRedist`) with a **Smart Project Age Filter** (*Any age*, *Older > 7d*, *Older > 30d*) and `.onyxignore` support.
+- **System, Gaming & GPU Cache (`SystemCacheCard`):** Safe cleanup for **DirectX (`D3DSCache`)**, **NVIDIA/AMD/Mesa** shader caches, **Steam / Epic / Battle.net / EA / Riot**, **Telegram / Discord / Slack / Teams / Zoom / CapCut / OBS / JetBrains / Cursor / Windsurf**, and **Chrome / Edge / Brave / Vivaldi / Opera / Firefox** caches.
 - **Large Files & Virtual Disks (`LargeFilesCard`):** High-volume file radar (`> 1 GB`, `> 500 MB`, `> 100 MB`, `> 10 MB`) with `useDeferredValue` instant search and WSL2/Docker `.vhdx` compaction guidance.
 
-### 2. Space Lens — Interactive Directory Treemap & Storage Diff
-- Visual proportional folder footprint map inspired by WizTree and DaisyDisk, enhanced with **Storage Diff** delta tracking (`+Δ` / `-Δ` bytes since last snapshot).
-- Click any folder tile to drill deeper, right-click for quick actions, protect sensitive directories with one click, or switch across physical drives (`C:\`, `D:\`, `/`).
+### 2. Space Lens v2 — Treemap, Radial Sunburst & Storage Diff
+- Visual proportional folder footprint map with instant **Treemap / Radial Sunburst** view switching, **Storage Diff** delta tracking (`+Δ` / `-Δ` bytes since baseline snapshot), local instant filter, and multi-select batch Recycle Bin cleanup.
 
-### 3. Smart Duplicate Finder (`SHA-256`)
-- Three-stage parallel cryptographic pipeline (`jwalk` + `rayon` + `sha2`) using 128 KB stack buffers:
+### 3. AI & Hygiene — LLM Weights, Headless Browsers, SDK Stores & Clutter
+- Dedicated visibility into modern developer storage hogs (`Ollama`, `HuggingFace`, `LM Studio`, `PyTorch`, `Playwright`, `Cypress`, `Cargo`, `pnpm`, `uv`, `Maven`, `NuGet`, `Docker/WSL2`) paired with a **Workspace Hygiene** scanner for `.crdownload`/`.part` partial downloads, `.dmp` crash dumps, and broken symlinks.
+
+### 4. Smart Duplicate Finder (`SHA-256`)
+- Three-stage parallel cryptographic pipeline (`jwalk` + `rayon` + `sha2`) using reusable `256 KB` thread-local buffers:
   1. Exact byte-size clustering (skipping NTFS junctions and unpinned OneDrive/iCloud cloud-only stubs).
-  2. Fast 16 KB edge signature pre-hash (first 8 KB + last 8 KB).
+  2. Fast **24 KB Tri-Window** signature pre-hash (first 8 KB + middle 8 KB + last 8 KB).
   3. Full **SHA-256** verification to guarantee zero false positives.
 
-### 4. Installed Apps & Orphaned Leftover Hunter
-- Inspects installed desktop software, highlights orphaned `AppData` / `~/.config` remnants from uninstalled applications with confidence scoring, and routes selected leftovers safely to the OS Recycle Bin.
+### 5. Installed Apps, Startup Manager & Orphaned Leftover Hunter
+- Inspects installed desktop software, toggles login **Startup & Autorun** programs without elevation, highlights orphaned `AppData` / `~/.config` remnants from uninstalled applications, and surfaces Windows Explorer `"Inspect in Onyx"` integration (for both Folders and Drives).
 
-### 5. Analytics, Cleanup Audit Log & Native Report Export
-- **File Extensions Footprint:** Zero-allocation extension aggregator ranking disk usage across `.vhdx`, `.mp4`, `.rlib`, `.so`, `.zip`, `.gguf`, `.exe`, and more.
-- **Persistent Cleanup Audit Log & Export:** Records every cleanup batch (`cleanup_history.json`) and exports full **Markdown (`.md`)** or **JSON (`.json`)** audit reports directly to `Downloads`.
+### 6. Keyboard-First Workflow
+- `Ctrl+K` / `⌘K` — Open **Command Palette** across views, actions, AI stores, dev projects, and large files.
+- `Alt+1` … `Alt+6` — Jump directly between *Overview*, *Space Lens*, *AI & Hygiene*, *Duplicates*, *Apps & Startup*, and *Analytics*.
+- `Ctrl+R` / `⌘R` — Trigger full parallel rescan.
+- `Backspace` / `Alt+↑` — Navigate to parent directory in Space Lens.
 
 ---
 
 ## Safety Architecture (`safety.rs` + `whitelist.rs`)
 
 Onyx is engineered around **Zero Destructive Surprise**:
-1. **Kernel & System Path Guardrails:** Normalizes Windows verbatim prefixes (`\\?\`) and blocks deletion of filesystem roots (`C:\`, `D:\`, `/`), user home roots, and critical OS directories (`C:\Windows`, `C:\Program Files`, `C:\ProgramData`, `C:\Recovery`, `$Recycle.Bin`, `/usr`, `/etc`, `/bin`, `/boot`, `/proc`, `/sys`, `/dev`, `/System`).
+1. **Kernel & System Path Guardrails:** Normalizes Windows verbatim prefixes (`\\?\`) and blocks deletion of filesystem roots (`C:\`, `D:\`, `/`), user home roots, and critical OS directories (`C:\Windows`, `C:\Program Files`, `C:\Program Files (x86)`, `C:\ProgramData`, `C:\Recovery`, `$Recycle.Bin`, `/usr`, `/etc`, `/bin`, `/boot`, `/proc`, `/sys`, `/dev`, `/System`), with narrowly-scoped exceptions strictly limited to verified regenerable launcher cache subdirectories.
 2. **User Protected Whitelist & `.onyxignore`:** User-pinned paths (`protected_paths.json`) and directories containing `.onyxignore` are enforced in both the UI and the Rust deletion engine (`cleaner.rs`).
-3. **OS Recycle Bin First:** Deletions route through the native OS Recycle Bin (COM `IFileOperation` + `SHFileOperationW` with `FOF_ALLOWUNDO` on Windows; `trash` crate on Linux/macOS).
-4. **Virtual Disk & Session Safety:** Messenger cleaners target media/GPU cache subdirectories only (never session tokens or saved games), and `.vhdx` virtual disks offer non-destructive compaction commands instead of trash buttons.
+3. **Batched OS Recycle Bin First:** Deletions route through batched native OS Recycle Bin transactions (COM `IFileOperation` + `SHFileOperationW` fallback with `FOF_ALLOWUNDO` on Windows; `trash::delete_all` on Linux/macOS).
+4. **Hard Virtual Disk Block & Session Safety:** `.vhdx`, `.vhd`, `.vmdk`, `.vdi`, and `.qcow2` virtual disks are rejected by `safety::is_safe_deletion_path` and offer non-destructive compaction commands instead; messenger cleaners target media/GPU cache subdirectories only.
 
 ---
 
 ## Downloads & Releases
 
-Download pre-built **`v1.1.0`** native binaries for **Windows (x64)** and **Linux (x86_64)** from [**GitHub Releases (`v1.1.0`)**](https://github.com/ThatPawsAtYou/onyx/releases/latest) or directly from [`./releases/`](./releases/):
+Download native binaries for **Windows (x64)** and **Linux (x86_64)** from [**GitHub Releases**](https://github.com/ThatPawsAtYou/onyx/releases/latest) or build `v1.2.0` installers directly via `npm run tauri:build` / GitHub Actions (`release.yml`):
 
 | Platform | Artifact | Format | Description |
 | :--- | :--- | :--- | :--- |
-| **Windows 10/11 (x64)** | [`Onyx_1.1.0_x64-setup.exe`](https://github.com/ThatPawsAtYou/onyx/releases/latest) | NSIS Installer (`.exe`) | Native desktop installer with Start Menu / Desktop shortcuts & uninstaller |
-| **Windows 10/11 (x64)** | [`onyx.exe`](https://github.com/ThatPawsAtYou/onyx/releases/latest) | Portable Native GUI (`.exe`) | Standalone single-file native Win32 + WebView2 desktop executable |
-| **Linux (Debian / Ubuntu)** | [`Onyx_1.1.0_amd64.deb`](https://github.com/ThatPawsAtYou/onyx/releases/latest) | Debian Package (`.deb`) | Install via `sudo apt install ./Onyx_1.1.0_amd64.deb` |
-| **Linux (x86_64)** | [`onyx-linux-x86_64`](https://github.com/ThatPawsAtYou/onyx/releases/latest) | Native ELF Binary | Direct execution: `chmod +x onyx-linux-x86_64 && ./onyx-linux-x86_64` |
-
-SHA-256 checksums for all binaries are published in [`releases/SHA256SUMS.txt`](./releases/SHA256SUMS.txt).
+| **Windows 10/11 (x64)** | `Onyx_1.2.0_x64-setup.exe` | NSIS Installer (`.exe`) | Native desktop installer with Start Menu / Desktop shortcuts & uninstaller |
+| **Windows 10/11 (x64)** | `onyx.exe` | Portable Native GUI (`.exe`) | Standalone single-file native Win32 + WebView2 desktop executable |
+| **Linux (Debian / Ubuntu)** | `Onyx_1.2.0_amd64.deb` | Debian Package (`.deb`) | Install via `sudo apt install ./Onyx_1.2.0_amd64.deb` |
+| **Linux (x86_64)** | `onyx-linux-x86_64` | Native ELF Binary | Direct execution: `chmod +x onyx-linux-x86_64 && ./onyx-linux-x86_64` |
 
 ---
 
@@ -126,10 +128,14 @@ npm install
 # 2. Launch native Tauri v2 desktop window in development mode
 npm run tauri:dev
 
+# (Optional) Launch hybrid Web Preview + local Node RPC server
+npm run dev:rpc &
+npm run dev
+
 # 3. Build optimized native installers for your OS
 npm run tauri:build
 
-# 4. Run Rust safety, Storage Diff snapshot & Whitelist unit tests
+# 4. Run Rust safety, Storage Diff, Duplicate & Startup unit tests
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
 
@@ -140,57 +146,62 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```text
 onyx/
 ├── .github/
-│   ├── ISSUE_TEMPLATE/            # Bug report & feature request templates
-│   ├── PULL_REQUEST_TEMPLATE.md   # PR verification checklist
+│   ├── ISSUE_TEMPLATE/               # Bug report & feature request templates
+│   ├── PULL_REQUEST_TEMPLATE.md      # PR safety & i18n verification checklist
 │   └── workflows/
-│       ├── ci.yml                 # Continuous Integration (TS build + Rust tests)
-│       └── release.yml            # Multi-OS Tauri v2 release matrix (Win/Linux/macOS)
+│       ├── ci.yml                    # Continuous Integration (TS build + Rust tests)
+│       └── release.yml               # Multi-OS Tauri v2 release matrix (Win/Linux)
 ├── docs/
-│   ├── onyx-dashboard.png         # Main Hero UI screenshot (v1.1.0)
-│   ├── social-preview.png         # 1280x640 GitHub Social Preview banner (v1.1.0)
-│   └── screenshots/               # Full Retina feature gallery (01–07)
+│   ├── onyx-dashboard.png            # Main Hero UI screenshot
+│   ├── social-preview.png            # 1280x640 GitHub Social Preview banner
+│   └── screenshots/                  # Full Retina feature gallery (01–07)
 ├── public/
-│   └── onyx-icon.svg              # Official Onyx crystal squircle icon
-├── releases/                      # Pre-built Windows (.exe) & Linux (.deb) binaries
-├── src/                           # React 18 + TypeScript + Tailwind + Framer Motion
+│   └── onyx-icon.svg                 # Official Onyx crystal squircle icon
+├── scripts/
+│   └── dev-rpc-server.mjs            # Hybrid web preview RPC server (127.0.0.1:4173)
+├── src/                              # React 18 + TypeScript + Tailwind + Framer Motion
 │   ├── components/
-│   │   ├── OnyxBrandIcon.tsx      # Official faceted Onyx crystal app icon
-│   │   ├── BentoCard.tsx          # Memoized spotlight-tracked Bento surface
-│   │   ├── ContextMenu.tsx        # Custom Obsidian right-click context menu
-│   │   ├── ScanProgressBar.tsx    # Live cancellable scan progress bar
-│   │   ├── StorageGaugeCard.tsx   # Drives, partitions, RAM, CPU & Space Lens link
-│   │   ├── DevJunkCard.tsx        # Dev & Game Redist cleaner + age filter
-│   │   ├── SystemCacheCard.tsx    # OS, GPU shader & Messenger cache cleaner
-│   │   ├── LargeFilesCard.tsx     # Large file inspector + WSL2 VHDX detector
-│   │   ├── SpaceLensView.tsx      # Interactive treemap + Storage Diff snapshots
-│   │   ├── DuplicatesView.tsx     # 3-stage SHA-256 duplicate finder
-│   │   ├── AppsAndLeftoversView.tsx # Installed apps & orphaned leftover hunter
+│   │   ├── OnyxBrandIcon.tsx         # Official faceted Onyx crystal app icon
+│   │   ├── BentoCard.tsx             # Memoized spotlight-tracked Bento surface
+│   │   ├── SmartHealthBanner.tsx     # Health Score (0–100) + 1-Click Autopilot Sweep
+│   │   ├── ContextMenu.tsx           # Custom Obsidian right-click context menu
+│   │   ├── ScanProgressBar.tsx       # Global live cancellable scan progress bar
+│   │   ├── StorageGaugeCard.tsx      # Drives, partitions, RAM, CPU & Space Lens link
+│   │   ├── DevJunkCard.tsx           # Dev & Game Redist cleaner + age filter
+│   │   ├── SystemCacheCard.tsx       # OS, GPU shader & Messenger cache cleaner
+│   │   ├── LargeFilesCard.tsx        # Large file inspector + WSL2 VHDX detector
+│   │   ├── SpaceLensView.tsx         # Space Lens v2: Treemap + Sunburst + Diff + Batch Trash
+│   │   ├── AiAndHygieneView.tsx      # AI/LLM weights, SDK stores & Workspace Hygiene
+│   │   ├── DuplicatesView.tsx        # 3-stage Tri-Window SHA-256 duplicate finder
+│   │   ├── AppsAndLeftoversView.tsx  # Installed apps, Startup Manager & leftover hunter
 │   │   ├── AnalyticsAndHistoryView.tsx # File extensions chart, audit log & export
-│   │   ├── CommandPaletteModal.tsx     # Ctrl+K / ⌘K quick command launcher
-│   │   └── SettingsAndFolderModal.tsx  # Explorer integration, Whitelist & scan root
+│   │   ├── CommandPaletteModal.tsx   # Ctrl+K / ⌘K quick command launcher
+│   │   └── SettingsAndFolderModal.tsx# Explorer integration, Whitelist & scan root
 │   ├── lib/
-│   │   ├── bridge.ts              # 25-command Tauri v2 IPC / native Rust RPC bridge
-│   │   ├── format.ts              # Byte & uptime formatting helpers
-│   │   └── i18n.ts                # Complete English (default) & Russian dictionaries
-│   ├── types/onyx.ts              # Strict Rust <-> TypeScript data contracts
+│   │   ├── bridge.ts                 # 29-command Tauri v2 IPC / hybrid RPC bridge
+│   │   ├── format.ts                 # Byte & uptime formatting helpers
+│   │   └── i18n.ts                   # Complete English (default) & Russian dictionaries
+│   ├── types/onyx.ts                 # Strict Rust <-> TypeScript data contracts
 │   └── App.tsx
-└── src-tauri/                     # Rust + Tauri v2 native backend
-    ├── capabilities/default.json  # Tauri v2 security capability permissions
-    ├── icons/                     # Multi-platform icons (.ico, .icns, .png)
+└── src-tauri/                        # Rust + Tauri v2 native backend
+    ├── capabilities/default.json     # Tauri v2 security capability permissions
+    ├── icons/                        # Multi-platform icons (.ico, .icns, .png)
     ├── src/
-    │   ├── main.rs                # Native entry point (windows_subsystem = "windows")
-    │   ├── lib.rs                 # 25 async #[tauri::command] handlers
-    │   ├── models.rs              # Serializable telemetry, diff & app structs
-    │   ├── progress.rs            # Lock-free AtomicU64/AtomicBool scan cancellation
-    │   ├── whitelist.rs           # Protected paths whitelist & .onyxignore engine
-    │   ├── snapshots.rs           # Storage Diff baseline persistence & delta math
-    │   ├── apps.rs                # Registry/Desktop app inventory, leftovers & Explorer menu
-    │   ├── safety.rs              # Verbatim path normalizer + system path guards
-    │   ├── scanner.rs             # Parallel disk, dev/game, GPU/app cache & VHDX engine
-    │   ├── spacelens.rs           # Rayon work-stealing folder profiler & extension stats
-    │   ├── duplicates.rs          # 3-stage parallel SHA-256 duplicate detector
-    │   ├── history.rs             # Persistent JSON cleanup history log
-    │   └── cleaner.rs             # Dual-engine Recycle Bin / Trash & Explorer reveal
+    │   ├── main.rs                   # Native entry point (windows_subsystem = "windows")
+    │   ├── lib.rs                    # 29 async #[tauri::command] handlers
+    │   ├── models.rs                 # Serializable telemetry, AI, startup & diff structs
+    │   ├── progress.rs               # Lock-free AtomicU64/AtomicBool scan cancellation
+    │   ├── whitelist.rs              # Protected paths whitelist & memoized .onyxignore
+    │   ├── snapshots.rs              # In-memory cached Storage Diff persistence
+    │   ├── ai.rs                     # AI/LLM models, headless browsers, SDKs & containers
+    │   ├── startup.rs                # Startup/Autorun manager & Workspace Hygiene scanner
+    │   ├── apps.rs                   # Registry/Desktop apps, leftovers & Explorer menu
+    │   ├── safety.rs                 # Verbatim normalizer, VHDX block & scoped cache rules
+    │   ├── scanner.rs                # Parallel disk, dev/game, GPU/app cache & VHDX engine
+    │   ├── spacelens.rs              # Rayon work-stealing folder profiler (64 nodes)
+    │   ├── duplicates.rs             # Tri-Window 24 KB + 256 KB thread-local SHA-256 engine
+    │   ├── history.rs                # In-memory cached persistent cleanup audit log
+    │   └── cleaner.rs                # Batched COM IFileOperation / trash::delete_all engine
     ├── Cargo.toml
     └── tauri.conf.json
 ```

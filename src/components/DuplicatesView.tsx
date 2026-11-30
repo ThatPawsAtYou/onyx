@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
@@ -59,19 +59,37 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
   const [isCleaning, setIsCleaning] = useState<boolean>(false);
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
 
+  const protectedSetRef = useRef<Set<string>>(protectedSet);
+  useEffect(() => {
+    protectedSetRef.current = protectedSet;
+    setSelectedPaths((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const p of prev) {
+        if (protectedSet.has(p.toLowerCase())) {
+          changed = true;
+        } else {
+          next.add(p);
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [protectedSet]);
+
   const executeDuplicateScan = useCallback(
     async (kb: number) => {
       setIsScanning(true);
       try {
         const res = await runDuplicatesScan(customRoot || undefined, kb);
         setReport(res);
+        const currentProtected = protectedSetRef.current;
         const autoSelected = new Set<string>();
         for (const grp of res.groups) {
           for (const f of grp.files) {
             if (
               !f.isOriginal &&
               !f.isProtected &&
-              !protectedSet.has(f.path.toLowerCase())
+              !currentProtected.has(f.path.toLowerCase())
             ) {
               autoSelected.add(f.path);
             }
@@ -82,12 +100,12 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
         setIsScanning(false);
       }
     },
-    [customRoot, protectedSet]
+    [customRoot]
   );
 
   useEffect(() => {
     executeDuplicateScan(minSizeKb);
-  }, [customRoot, minSizeKb]);
+  }, [executeDuplicateScan, minSizeKb]);
 
   const toggleFile = (path: string, isProt: boolean) => {
     if (isProt) return;

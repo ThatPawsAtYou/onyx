@@ -1,17 +1,20 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
+  AiStorageReport,
   AppsAndLeftoversReport,
   CleanupHistoryEntry,
   DevJunkScanReport,
   DirectoryEntry,
   DuplicatesReport,
   ExtensionsReport,
+  HygieneReport,
   LargeFilesReport,
   ProtectedPathEntry,
   PurgeReport,
   ScanProgress,
   ShellIntegrationStatus,
   SpaceLensReport,
+  StartupReport,
   StorageSnapshotMeta,
   SystemCacheReport,
   SystemOverview,
@@ -105,6 +108,32 @@ export async function runAppsAndLeftoversScan(
       customRoot: customRoot || null,
     }
   );
+}
+
+export async function runAiStorageScan(): Promise<AiStorageReport> {
+  return await callRustEngine<AiStorageReport>('scan_ai_storage');
+}
+
+export async function fetchStartupItems(): Promise<StartupReport> {
+  return await callRustEngine<StartupReport>('list_startup_items');
+}
+
+export async function toggleStartupItem(
+  id: string,
+  enabled: boolean
+): Promise<StartupReport> {
+  return await callRustEngine<StartupReport>('toggle_startup_item', {
+    id,
+    enabled,
+  });
+}
+
+export async function runWorkspaceHygieneScan(
+  rootPath?: string
+): Promise<HygieneReport> {
+  return await callRustEngine<HygieneReport>('scan_workspace_hygiene', {
+    rootPath: rootPath || null,
+  });
 }
 
 export async function fetchScanProgress(): Promise<ScanProgress> {

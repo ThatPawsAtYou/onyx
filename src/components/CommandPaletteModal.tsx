@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   BarChart3,
+  Bot,
   Command,
   Copy,
   Download,
@@ -15,7 +16,12 @@ import {
   Search,
   Terminal,
 } from 'lucide-react';
-import { ActiveView, DevJunkItem, LargeFileItem } from '../types/onyx';
+import {
+  ActiveView,
+  AiStorageItem,
+  DevJunkItem,
+  LargeFileItem,
+} from '../types/onyx';
 import { TranslationSet } from '../lib/i18n';
 import { cn, formatBytes } from '../lib/format';
 
@@ -30,6 +36,7 @@ interface CommandPaletteModalProps {
   onRevealPath: (path: string) => void;
   devItems: DevJunkItem[];
   largeFiles: LargeFileItem[];
+  aiItems?: AiStorageItem[];
   t: TranslationSet;
 }
 
@@ -53,6 +60,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onRevealPath,
   devItems,
   largeFiles,
+  aiItems = [],
   t,
 }) => {
   const [query, setQuery] = useState('');
@@ -70,7 +78,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'nav-dashboard',
         group: t.cmdViewsGroup,
-        title: t.navDashboard,
+        title: `${t.navDashboard} (Alt+1)`,
         subtitle: t.storageTitle,
         icon: LayoutGrid,
         onSelect: () => onNavigate('dashboard'),
@@ -78,15 +86,23 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'nav-spacelens',
         group: t.cmdViewsGroup,
-        title: t.navSpaceLens,
+        title: `${t.navSpaceLens} (Alt+2)`,
         subtitle: t.spaceLensSubtitle,
         icon: Layers,
         onSelect: () => onNavigate('spacelens'),
       },
       {
+        id: 'nav-ai',
+        group: t.cmdViewsGroup,
+        title: `${t.navAiHygiene} (Alt+3)`,
+        subtitle: t.aiSubtitle,
+        icon: Bot,
+        onSelect: () => onNavigate('ai'),
+      },
+      {
         id: 'nav-duplicates',
         group: t.cmdViewsGroup,
-        title: t.navDuplicates,
+        title: `${t.navDuplicates} (Alt+4)`,
         subtitle: t.dupTitle,
         icon: Copy,
         onSelect: () => onNavigate('duplicates'),
@@ -94,7 +110,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'nav-apps',
         group: t.cmdViewsGroup,
-        title: t.navApps,
+        title: `${t.navApps} (Alt+5)`,
         subtitle: t.appsSubtitle,
         icon: PackageSearch,
         onSelect: () => onNavigate('apps'),
@@ -102,7 +118,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'nav-analytics',
         group: t.cmdViewsGroup,
-        title: t.navAnalytics,
+        title: `${t.navAnalytics} (Alt+6)`,
         subtitle: t.extTitle,
         icon: BarChart3,
         onSelect: () => onNavigate('analytics'),
@@ -146,6 +162,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     ];
 
     const itemCmds: PaletteCommand[] = [
+      ...aiItems.slice(0, 12).map((item) => ({
+        id: `ai-${item.id}`,
+        group: t.cmdItemsGroup,
+        title: `${item.title} (${item.ecosystem})`,
+        subtitle: `${formatBytes(item.sizeBytes, 1)} · ${item.path}`,
+        icon: Bot,
+        onSelect: () => onRevealPath(item.path),
+      })),
       ...devItems.slice(0, 15).map((item) => ({
         id: `dev-${item.id}`,
         group: t.cmdItemsGroup,
@@ -167,6 +191,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     return [...base, ...itemCmds];
   }, [
     t,
+    aiItems,
     devItems,
     largeFiles,
     onNavigate,
@@ -186,7 +211,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           c.title.toLowerCase().includes(q) ||
           (c.subtitle && c.subtitle.toLowerCase().includes(q))
       )
-      .slice(0, 14);
+      .slice(0, 15);
   }, [allCommands, query]);
 
   useEffect(() => {
@@ -217,7 +242,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm" />
         <Dialog.Content
           onKeyDown={handleKeyDown}
-          className="fixed left-1/2 top-[16%] z-50 w-[92vw] max-w-xl -translate-x-1/2 overflow-hidden rounded-[22px] border border-white/15 bg-[#0A0A0E]/95 shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-xl focus:outline-none"
+          className="fixed left-1/2 top-[15%] z-50 w-[92vw] max-w-xl -translate-x-1/2 overflow-hidden rounded-[22px] border border-white/15 bg-[#0A0A0E]/95 shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-xl focus:outline-none"
         >
           <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
           <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3.5">
@@ -235,7 +260,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             </span>
           </div>
 
-          <div className="max-h-[340px] overflow-y-auto p-2">
+          <div className="max-h-[350px] overflow-y-auto p-2">
             {filtered.length === 0 ? (
               <div className="py-10 text-center text-xs text-zinc-500">
                 {t.cmdNoResults}
@@ -287,9 +312,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <div className="flex items-center justify-between border-t border-white/[0.08] bg-[#060609] px-4 py-2 text-[11px] text-zinc-500">
             <span className="inline-flex items-center gap-1.5">
               <Command size={11} />
-              Onyx Command Bar
+              Onyx Command Bar v1.2
             </span>
-            <span className="font-mono">↑↓ Navigate · ↵ Run</span>
+            <span className="font-mono">↑↓ Navigate · ↵ Run · Alt+1..6</span>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

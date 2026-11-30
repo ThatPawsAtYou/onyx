@@ -19,6 +19,10 @@ export const BentoCard: React.FC<BentoCardProps> = React.memo(
       rectRef.current = { left: r.left, top: r.top };
     }
 
+    function handleMouseLeave() {
+      rectRef.current = null;
+    }
+
     function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
       if (!rectRef.current) {
         const r = e.currentTarget.getBoundingClientRect();
@@ -41,6 +45,7 @@ export const BentoCard: React.FC<BentoCardProps> = React.memo(
           delay,
         }}
         onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
         onMouseMove={handleMouseMove}
         className={cn(
           'group relative overflow-hidden rounded-[22px] bg-[#0A0A0D]/95 border border-white/10 shadow-bento transition-colors duration-300 hover:border-white/[0.16]',

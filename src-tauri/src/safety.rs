@@ -61,7 +61,6 @@ pub fn normalize_path_str(raw: &str) -> String {
         if collapsed.len() > 3 && collapsed.ends_with('\\') && unc_prefix.is_empty() {
             collapsed.pop();
         } else if !unc_prefix.is_empty() && collapsed.len() > 2 && collapsed.ends_with('\\') {
-            // Keep UNC share clean without trailing backslash
             collapsed.pop();
         }
 
@@ -152,7 +151,7 @@ pub fn is_cloud_placeholder_file(meta: &Metadata) -> bool {
 }
 
 /// Returns Onyx's internal application data directory (`%LOCALAPPDATA%\Onyx` or `~/.config/onyx`)
-/// so cleanup routines never delete Onyx's own WebView2 runtime or history.
+/// so cleanup routines never delete Onyx's own WebView2 runtime, disabled startup backups, or history.
 pub fn onyx_app_data_dir() -> Option<PathBuf> {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         return Some(normalize_path_buf(&PathBuf::from(local).join("Onyx")));
@@ -160,8 +159,42 @@ pub fn onyx_app_data_dir() -> Option<PathBuf> {
     user_home_dir().map(|h| normalize_path_buf(&h.join(".config").join("onyx")))
 }
 
+/// Checks if a normalized lowercase forward-slash path inside `Program Files` or `ProgramData`
+/// is an explicitly verified ephemeral game launcher cache or redistributable directory
+/// (e.g. Steam `depotcache`, `appcache/httpcache`, `_CommonRedist`, or Battle.net `Cache`).
+fn is_allowed_scoped_launcher_cache(trimmed_lower: &str) -> bool {
+    let safe_suffixes = [
+        "/steam/depotcache",
+        "/steam/appcache/httpcache",
+        "/steam/htmlcache/cache",
+        "/steam/steamapps/shadercache",
+        "/blizzard entertainment/battle.net/cache",
+    ];
+    for suf in safe_suffixes {
+        if trimmed_lower.ends_with(suf)
+            || trimmed_lower.contains(&format!("{}/", suf))
+        {
+            return true;
+        }
+    }
+
+    // Allow duplicate game installer redistributables inside steamapps/common/<Game>/_CommonRedist
+    if trimmed_lower.contains("/steamapps/common/")
+        && (trimmed_lower.ends_with("/_commonredist")
+            || trimmed_lower.contains("/_commonredist/")
+            || trimmed_lower.ends_with("/directxredist")
+            || trimmed_lower.contains("/directxredist/")
+            || trimmed_lower.ends_with("/__installer/vc")
+            || trimmed_lower.ends_with("/__installer/directx"))
+    {
+        return true;
+    }
+
+    false
+}
+
 /// Verifies that a target path is safe to send to the system Trash / Recycle Bin
-/// and never points to critical operating system roots or user home root itself.
+/// and never points to critical operating system roots, active virtual disks, or user home root itself.
 pub fn is_safe_deletion_path(path: &Path) -> Result<(), String> {
     // Reject relative parent traversal tricks before resolving
     for comp in path.components() {
@@ -170,7 +203,20 @@ pub fn is_safe_deletion_path(path: &Path) -> Result<(), String> {
         }
     }
 
-    let clean_buf = resolve_clean_path(path);
+    // For broken symlinks, canonicalize() fails while symlink_metadata() succeeds; keep raw normalized path
+    let cleaned_raw = normalize_path_buf(path);
+    let sym_meta = std::fs::symlink_metadata(&cleaned_raw);
+    let is_symlink = sym_meta
+        .as_ref()
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+
+    let clean_buf = if is_symlink {
+        cleaned_raw
+    } else {
+        resolve_clean_path(path)
+    };
+
     if !clean_buf.exists() && std::fs::symlink_metadata(&clean_buf).is_err() {
         return Err(format!("Path does not exist: {}", clean_buf.display()));
     }
@@ -193,6 +239,17 @@ fn check_normalized_safety_rules(raw_path: &str) -> Result<(), String> {
     // Root drives ("", "/", "c:", "d:", etc.)
     if trimmed.is_empty() || (trimmed.len() == 2 && trimmed.ends_with(':')) {
         return Err(format!("Refusing to delete drive root: {}", clean_str));
+    }
+
+    // Never allow deleting mounted WSL2 / Docker / VM virtual disk files (.vhdx, .vhd, .qcow2, .vdi, .vmdk)
+    if let Some(ext_pos) = trimmed.rfind('.') {
+        let ext = &trimmed[ext_pos + 1..];
+        if matches!(ext, "vhdx" | "vhd" | "qcow2" | "vdi" | "vmdk") {
+            return Err(format!(
+                "Virtual disk images are protected from deletion (use compaction instead): {}",
+                clean_str
+            ));
+        }
     }
 
     // Protected Unix, macOS & Windows system roots
@@ -230,7 +287,7 @@ fn check_normalized_safety_rules(raw_path: &str) -> Result<(), String> {
         ));
     }
 
-    let protected_prefixes = [
+    let strict_os_prefixes = [
         "/bin/",
         "/boot/",
         "/dev/",
@@ -242,13 +299,22 @@ fn check_normalized_safety_rules(raw_path: &str) -> Result<(), String> {
         "/sys/",
         "/usr/",
         "c:/windows/",
+    ];
+
+    for prefix in strict_os_prefixes {
+        if trimmed.starts_with(prefix) {
+            return Err(format!("Protected operating system path: {}", clean_str));
+        }
+    }
+
+    let app_install_prefixes = [
         "c:/program files/",
         "c:/program files (x86)/",
     ];
 
-    for prefix in protected_prefixes {
-        if trimmed.starts_with(prefix) {
-            return Err(format!("Protected operating system path: {}", clean_str));
+    for prefix in app_install_prefixes {
+        if trimmed.starts_with(prefix) && !is_allowed_scoped_launcher_cache(trimmed) {
+            return Err(format!("Protected application installation path: {}", clean_str));
         }
     }
 
@@ -322,7 +388,37 @@ mod tests {
         assert!(check_normalized_safety_rules(r"\\?\C:\Windows").is_err());
         assert!(check_normalized_safety_rules(r"\\?\C:\Windows\System32\drivers").is_err());
         assert!(check_normalized_safety_rules(r"\\?\C:\Program Files\Common Files").is_err());
+        assert!(check_normalized_safety_rules(r"C:\Program Files (x86)\Steam\steam.exe").is_err());
         assert!(check_normalized_safety_rules(r"\\?\C:\games\orion").is_ok());
+    }
+
+    #[test]
+    fn allows_scoped_steam_caches_and_redist_while_blocking_program_files() {
+        assert!(
+            check_normalized_safety_rules(r"C:\Program Files (x86)\Steam\depotcache\chunk1.bin")
+                .is_ok()
+        );
+        assert!(
+            check_normalized_safety_rules(
+                r"C:\Program Files (x86)\Steam\steamapps\common\CyberGame\_CommonRedist"
+            )
+            .is_ok()
+        );
+        assert!(
+            check_normalized_safety_rules(
+                r"C:\Program Files (x86)\Steam\steamapps\common\CyberGame\game.exe"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn blocks_virtual_disk_deletion() {
+        assert!(
+            check_normalized_safety_rules(r"C:\Users\Dev\AppData\Local\Docker\wsl\data\ext4.vhdx")
+                .is_err()
+        );
+        assert!(check_normalized_safety_rules("/var/lib/libvirt/images/ubuntu.qcow2").is_err());
     }
 
     #[test]

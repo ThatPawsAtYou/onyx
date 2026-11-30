@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod apps;
 pub mod cleaner;
 pub mod duplicates;
@@ -8,13 +9,14 @@ pub mod safety;
 pub mod scanner;
 pub mod snapshots;
 pub mod spacelens;
+pub mod startup;
 pub mod whitelist;
 
 use models::{
-    AppsAndLeftoversReport, CleanupHistoryEntry, DevJunkScanReport, DirectoryEntry,
-    DuplicatesReport, ExtensionsReport, LargeFilesReport, ProtectedPathEntry, PurgeReport,
-    ScanProgress, ShellIntegrationStatus, SpaceLensReport, StorageSnapshotMeta, SystemCacheReport,
-    SystemOverview, TrashTarget,
+    AiStorageReport, AppsAndLeftoversReport, CleanupHistoryEntry, DevJunkScanReport,
+    DirectoryEntry, DuplicatesReport, ExtensionsReport, HygieneReport, LargeFilesReport,
+    ProtectedPathEntry, PurgeReport, ScanProgress, ShellIntegrationStatus, SpaceLensReport,
+    StartupReport, StorageSnapshotMeta, SystemCacheReport, SystemOverview, TrashTarget,
 };
 
 #[tauri::command]
@@ -84,6 +86,34 @@ async fn scan_apps_and_leftovers(
 }
 
 #[tauri::command]
+async fn scan_ai_storage() -> Result<AiStorageReport, String> {
+    tauri::async_runtime::spawn_blocking(ai::scan_ai_and_containers)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_startup_items() -> Result<StartupReport, String> {
+    tauri::async_runtime::spawn_blocking(startup::list_startup_items)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn toggle_startup_item(id: String, enabled: bool) -> Result<StartupReport, String> {
+    tauri::async_runtime::spawn_blocking(move || startup::toggle_startup_item(&id, enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn scan_workspace_hygiene(root_path: Option<String>) -> Result<HygieneReport, String> {
+    tauri::async_runtime::spawn_blocking(move || startup::scan_workspace_hygiene(root_path))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn get_scan_progress() -> ScanProgress {
     progress::current_scan_progress()
 }
@@ -99,7 +129,10 @@ fn list_protected_paths() -> Vec<ProtectedPathEntry> {
 }
 
 #[tauri::command]
-fn add_protected_path(path: String, label: Option<String>) -> Result<Vec<ProtectedPathEntry>, String> {
+fn add_protected_path(
+    path: String,
+    label: Option<String>,
+) -> Result<Vec<ProtectedPathEntry>, String> {
     whitelist::add_protected_path(&path, label)
 }
 
@@ -193,6 +226,10 @@ pub fn run() {
             scan_duplicates,
             scan_extensions,
             scan_apps_and_leftovers,
+            scan_ai_storage,
+            list_startup_items,
+            toggle_startup_item,
+            scan_workspace_hygiene,
             get_scan_progress,
             cancel_active_scan,
             list_protected_paths,

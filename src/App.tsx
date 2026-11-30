@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   BarChart3,
+  Bot,
   CheckCircle2,
   Command,
   Copy,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   ActiveView,
+  AiStorageReport,
   ContextMenuTarget,
   DevJunkItem,
   DevJunkScanReport,
@@ -45,6 +47,7 @@ import {
   moveTargetsToTrash,
   removeProtectedPath,
   revealPathInFolder,
+  runAiStorageScan,
   runDevJunkScan,
   runLargeFilesScan,
   runSystemCacheScan,
@@ -53,7 +56,9 @@ import { StorageGaugeCard } from './components/StorageGaugeCard';
 import { DevJunkCard } from './components/DevJunkCard';
 import { SystemCacheCard } from './components/SystemCacheCard';
 import { LargeFilesCard } from './components/LargeFilesCard';
+import { SmartHealthBanner } from './components/SmartHealthBanner';
 import { SpaceLensView } from './components/SpaceLensView';
+import { AiAndHygieneView } from './components/AiAndHygieneView';
 import { DuplicatesView } from './components/DuplicatesView';
 import { AppsAndLeftoversView } from './components/AppsAndLeftoversView';
 import { AnalyticsAndHistoryView } from './components/AnalyticsAndHistoryView';
@@ -66,7 +71,7 @@ import { OnyxBrandIcon } from './components/OnyxBrandIcon';
 import { ContextMenu } from './components/ContextMenu';
 import { ScanProgressBar } from './components/ScanProgressBar';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 interface ToastMessage {
   id: number;
@@ -89,17 +94,27 @@ export const App: React.FC = () => {
     null
   );
   const [largeReport, setLargeReport] = useState<LargeFilesReport | null>(null);
+  const [aiReport, setAiReport] = useState<AiStorageReport | null>(null);
 
   const [protectedEntries, setProtectedEntries] = useState<
     ProtectedPathEntry[]
   >([]);
 
   const [customRoot, setCustomRoot] = useState<string>('');
-  const [minLargeSizeMb, setMinLargeSizeMb] = useState<number>(10);
+  const [minLargeSizeMb, setMinLargeSizeMb] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('onyx-large-mb'));
+      if ([10, 100, 500, 1024].includes(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return 100;
+  });
 
   const [isScanningDev, setIsScanningDev] = useState<boolean>(false);
   const [isScanningCache, setIsScanningCache] = useState<boolean>(false);
   const [isScanningLarge, setIsScanningLarge] = useState<boolean>(false);
+  const [isScanningAi, setIsScanningAi] = useState<boolean>(false);
 
   const [isCleaningDev, setIsCleaningDev] = useState<boolean>(false);
   const [isPurgingCache, setIsPurgingCache] = useState<boolean>(false);
@@ -119,7 +134,8 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
 
-  const isScanning = isScanningDev || isScanningCache || isScanningLarge;
+  const isScanning =
+    isScanningDev || isScanningCache || isScanningLarge || isScanningAi;
 
   const protectedSet = useMemo(
     () => new Set(protectedEntries.map((p) => p.path.toLowerCase())),
@@ -144,18 +160,6 @@ export const App: React.FC = () => {
     } catch {
       // Ignore storage access errors
     }
-  }, []);
-
-  // Global Ctrl+K / Cmd+K shortcut for Command Palette
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPaletteOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   // Load whitelist + check if Onyx was launched with a CLI folder target ("Inspect in Onyx")
@@ -239,6 +243,7 @@ export const App: React.FC = () => {
       setIsScanningDev(true);
       setIsScanningCache(true);
       setIsScanningLarge(true);
+      setIsScanningAi(true);
 
       const rootsArg = rootOverride.trim() ? [rootOverride.trim()] : undefined;
 
@@ -273,17 +278,65 @@ export const App: React.FC = () => {
           })
           .finally(() => setIsScanningLarge(false));
 
-        await Promise.all([sysPromise, cachePromise, devPromise, largePromise]);
+        const aiPromise = runAiStorageScan()
+          .then((ai) => {
+            setAiReport(ai);
+            return ai;
+          })
+          .catch(() => null)
+          .finally(() => setIsScanningAi(false));
+
+        await Promise.all([
+          sysPromise,
+          cachePromise,
+          devPromise,
+          largePromise,
+          aiPromise,
+        ]);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         setEngineError(msg);
         setIsScanningDev(false);
         setIsScanningCache(false);
         setIsScanningLarge(false);
+        setIsScanningAi(false);
       }
     },
     []
   );
+
+  // Global keyboard shortcuts: Ctrl+K (Palette), Alt+1..6 (Views), Ctrl+R (Rescan)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        runFullScan(customRoot, minLargeSizeMb);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const viewOrder: ActiveView[] = [
+          'dashboard',
+          'spacelens',
+          'ai',
+          'duplicates',
+          'apps',
+          'analytics',
+        ];
+        const num = Number(e.key);
+        if (num >= 1 && num <= viewOrder.length) {
+          e.preventDefault();
+          setActiveView(viewOrder[num - 1]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [customRoot, minLargeSizeMb, runFullScan]);
 
   useEffect(() => {
     runFullScan(customRoot, minLargeSizeMb);
@@ -292,6 +345,11 @@ export const App: React.FC = () => {
   const handleChangeLargeThreshold = useCallback(
     async (nextMb: number) => {
       setMinLargeSizeMb(nextMb);
+      try {
+        window.localStorage.setItem('onyx-large-mb', String(nextMb));
+      } catch {
+        // ignore
+      }
       setIsScanningLarge(true);
       try {
         const large = await runLargeFilesScan(customRoot || undefined, nextMb);
@@ -352,6 +410,28 @@ export const App: React.FC = () => {
     const updated = await removeProtectedPath(path);
     setProtectedEntries(updated);
     notify(`${t.toastProtectedRemoved}: ${path}`, 'indigo');
+  };
+
+  const handleExecuteAutopilot = async (targets: TrashTarget[]) => {
+    if (targets.length === 0) return;
+    try {
+      const res = await moveTargetsToTrash(targets, 'autopilot_sweep');
+      if (res.deletedCount > 0 || res.freedBytes > 0) {
+        setSessionFreedBytes((prev) => prev + res.freedBytes);
+        setSessionCacheFreedBytes((prev) => prev + res.freedBytes);
+        notify(
+          `${t.toastCleaned}: ${formatBytes(res.freedBytes, 2)} (${
+            res.deletedCount
+          })`,
+          'emerald'
+        );
+        await runFullScan(customRoot, minLargeSizeMb);
+      } else if (res.errors.length > 0) {
+        notify(res.errors[0], 'rose');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), 'rose');
+    }
   };
 
   const handleCleanDevItems = async (selected: DevJunkItem[]) => {
@@ -485,6 +565,30 @@ export const App: React.FC = () => {
     return false;
   };
 
+  const handleBatchTrashSpaceLens = async (
+    targets: TrashTarget[]
+  ): Promise<boolean> => {
+    try {
+      const res = await moveTargetsToTrash(targets, 'space_lens_batch');
+      if (res.deletedCount > 0) {
+        setSessionFreedBytes((prev) => prev + res.freedBytes);
+        notify(
+          `${t.toastCleaned}: ${formatBytes(res.freedBytes, 2)} (${
+            res.deletedCount
+          })`,
+          'emerald'
+        );
+        refreshOverviewOnly();
+        return true;
+      } else if (res.errors.length > 0) {
+        notify(res.errors[0], 'rose');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), 'rose');
+    }
+    return false;
+  };
+
   const handleTrashDuplicates = async (paths: string[]) => {
     try {
       const targets = paths.map((p) => ({ path: p, contentsOnly: false }));
@@ -506,13 +610,13 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleCleanAppTargets = async (
+  const handleCleanGenericTargets = async (
     targets: TrashTarget[],
     category: string
   ) => {
     try {
       const res = await moveTargetsToTrash(targets, category);
-      if (res.deletedCount > 0) {
+      if (res.deletedCount > 0 || res.freedBytes > 0) {
         setSessionFreedBytes((prev) => prev + res.freedBytes);
         notify(
           `${t.toastCleaned}: ${formatBytes(res.freedBytes, 2)} (${
@@ -569,7 +673,6 @@ export const App: React.FC = () => {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // Fallback textarea copy
       const ta = document.createElement('textarea');
       ta.value = text;
       document.body.appendChild(ta);
@@ -633,6 +736,12 @@ export const App: React.FC = () => {
           `| \`${d.mountPoint}\` | ${d.name} | ${d.fileSystem} | ${d.kindLabel} | ${formatBytes(d.usedBytes, 2)} | ${formatBytes(d.availableBytes, 2)} | ${formatBytes(d.totalBytes, 2)} | ${d.usagePercent}% |`
       ),
       ``,
+      `## AI Models, SDK Stores & Containers (${formatBytes(aiReport?.totalReclaimableBytes || 0, 2)})`,
+      ...(aiReport?.items.slice(0, 25).map(
+        (a) =>
+          `- **${a.title}** (${a.ecosystem}) — \`${formatBytes(a.sizeBytes, 2)}\` — \`${a.path}\``
+      ) || ['- None detected']),
+      ``,
       `## Developer & Game Artifacts (${formatBytes(devReport?.totalBytes || 0, 2)})`,
       ...(devReport?.items.slice(0, 25).map(
         (i) =>
@@ -665,6 +774,7 @@ export const App: React.FC = () => {
       generatedAt: new Date().toISOString(),
       version: APP_VERSION,
       overview,
+      aiStorage: aiReport,
       devJunk: devReport,
       caches: cacheReport,
       largeFiles: largeReport,
@@ -693,7 +803,9 @@ export const App: React.FC = () => {
   const handleHtmlDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
-    const file = e.dataTransfer?.files?.[0] as (File & { path?: string }) | undefined;
+    const file = e.dataTransfer?.files?.[0] as
+      | (File & { path?: string })
+      | undefined;
     if (file?.path) {
       setSpaceLensStartPath(file.path);
       setActiveView('spacelens');
@@ -701,6 +813,8 @@ export const App: React.FC = () => {
   };
 
   const activeScanRoot = customRoot || overview?.homeDir || '/';
+  const primaryDisk =
+    overview?.disks.find((d) => d.id === selectedDiskId) ?? overview?.disks[0];
   const isMacPlatform =
     typeof navigator !== 'undefined' &&
     /Mac|iPod|iPhone|iPad/i.test(navigator.platform || '');
@@ -709,6 +823,7 @@ export const App: React.FC = () => {
     [
       { id: 'dashboard', label: t.navDashboard, icon: LayoutGrid },
       { id: 'spacelens', label: t.navSpaceLens, icon: Layers },
+      { id: 'ai', label: t.navAiHygiene, icon: Bot },
       { id: 'duplicates', label: t.navDuplicates, icon: Copy },
       { id: 'apps', label: t.navApps, icon: PackageSearch },
       { id: 'analytics', label: t.navAnalytics, icon: BarChart3 },
@@ -805,7 +920,7 @@ export const App: React.FC = () => {
                 <h1 className="text-[18px] font-semibold tracking-[-0.03em] text-white">
                   Onyx
                 </h1>
-                <span className="rounded-full border border-white/15 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-300">
+                <span className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-200">
                   v{APP_VERSION}
                 </span>
               </div>
@@ -924,7 +1039,7 @@ export const App: React.FC = () => {
 
         {/* Sub-Header View Switcher Bar */}
         <nav className="mb-4 flex items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto rounded-full border border-white/[0.09] bg-[#09090C] p-1">
+          <div className="flex items-center gap-1 overflow-x-auto rounded-full border border-white/[0.09] bg-[#09090C] p-1">
             {navItems.map((nav) => {
               const Icon = nav.icon;
               const selected = activeView === nav.id;
@@ -934,7 +1049,7 @@ export const App: React.FC = () => {
                   type="button"
                   onClick={() => setActiveView(nav.id)}
                   className={cn(
-                    'relative inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-medium transition-colors',
+                    'relative inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors',
                     selected
                       ? 'text-zinc-950'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -971,8 +1086,8 @@ export const App: React.FC = () => {
           )}
         </nav>
 
-        {/* Live Cancellable Scan Progress Banner */}
-        <ScanProgressBar active={isScanning} t={t} />
+        {/* Live Cancellable Scan Progress Banner (Active across ALL views!) */}
+        <ScanProgressBar active={isScanning} viewKey={activeView} t={t} />
 
         {/* Engine Connection Error Banner */}
         {engineError && (
@@ -999,6 +1114,18 @@ export const App: React.FC = () => {
         {/* Active View Workspace */}
         {activeView === 'dashboard' && (
           <main className="grid grid-cols-12 gap-4">
+            <SmartHealthBanner
+              primaryDisk={primaryDisk}
+              devItems={devReport?.items ?? []}
+              cacheItems={cacheReport?.items ?? []}
+              aiItems={aiReport?.items ?? []}
+              protectedSet={protectedSet}
+              isScanning={isScanning}
+              onNavigate={setActiveView}
+              onExecuteAutopilot={handleExecuteAutopilot}
+              t={t}
+            />
+
             <StorageGaugeCard
               disks={overview?.disks ?? []}
               selectedDiskId={selectedDiskId || overview?.disks[0]?.id || ''}
@@ -1016,7 +1143,10 @@ export const App: React.FC = () => {
               }
               cpuUsagePercent={overview?.cpuUsagePercent ?? 0}
               uptimeSeconds={overview?.uptimeSeconds ?? 0}
-              devJunkBytes={devReport?.totalBytes ?? 0}
+              devJunkBytes={
+                (devReport?.totalBytes ?? 0) +
+                (aiReport?.totalReclaimableBytes ?? 0)
+              }
               cacheBytes={cacheReport?.totalBytes ?? 0}
               largeFilesBytes={largeReport?.totalBytes ?? 0}
               lang={lang}
@@ -1082,8 +1212,30 @@ export const App: React.FC = () => {
             onToggleProtect={handleToggleProtectPath}
             onRevealPath={handleRevealPath}
             onTrashNode={handleTrashSpaceLensNode}
+            onBatchTrashNodes={handleBatchTrashSpaceLens}
             onOpenContextMenu={handleOpenContextMenu}
             onSnapshotSaved={() => notify(t.snapshotSavedToast, 'emerald')}
+            t={t}
+          />
+        )}
+
+        {activeView === 'ai' && (
+          <AiAndHygieneView
+            customRoot={customRoot}
+            initialAiReport={aiReport}
+            protectedSet={protectedSet}
+            onToggleProtect={handleToggleProtectPath}
+            onInspectSpaceLens={(path) => {
+              setSpaceLensStartPath(path);
+              setActiveView('spacelens');
+            }}
+            onRevealPath={handleRevealPath}
+            onCopyCompactCmd={(cmd) =>
+              handleCopyText(cmd, `${t.copiedCompactToast}: ${cmd}`)
+            }
+            onCleanTargets={handleCleanGenericTargets}
+            onOpenContextMenu={handleOpenContextMenu}
+            onAiReportUpdated={(rep) => setAiReport(rep)}
             t={t}
           />
         )}
@@ -1110,9 +1262,9 @@ export const App: React.FC = () => {
               setActiveView('spacelens');
             }}
             onRevealPath={handleRevealPath}
-            onCleanTargets={handleCleanAppTargets}
+            onCleanTargets={handleCleanGenericTargets}
             onOpenContextMenu={handleOpenContextMenu}
-            onNotifyError={(msg) => notify(msg, 'rose')}
+            onNotify={notify}
             t={t}
           />
         )}
@@ -1166,6 +1318,7 @@ export const App: React.FC = () => {
         onRevealPath={handleRevealPath}
         devItems={devReport?.items ?? []}
         largeFiles={largeReport?.items ?? []}
+        aiItems={aiReport?.items ?? []}
         t={t}
       />
 

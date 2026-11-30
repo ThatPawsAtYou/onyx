@@ -189,8 +189,8 @@ pub fn scan_space_lens(target_path: Option<String>) -> SpaceLensReport {
             (false, None, None)
         };
 
-    if nodes.len() > 30 {
-        nodes.truncate(30);
+    if nodes.len() > 64 {
+        nodes.truncate(64);
     }
 
     SpaceLensReport {
@@ -385,8 +385,8 @@ pub fn scan_extension_stats(root_path: Option<String>) -> ExtensionsReport {
         .collect();
 
     items.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes));
-    if items.len() > 16 {
-        items.truncate(16);
+    if items.len() > 24 {
+        items.truncate(24);
     }
 
     ExtensionsReport {

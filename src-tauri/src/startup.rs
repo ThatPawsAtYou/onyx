@@ -577,7 +577,7 @@ pub fn scan_workspace_hygiene(root_path: Option<String>) -> HygieneReport {
             let mut batch_files = 0u64;
 
             // Check if current directory itself is a completely empty non-root leaf folder
-            if depth > 0 && children.is_empty() && dir_path != root_for_cmp {
+            if depth.unwrap_or(0) > 0 && children.is_empty() && dir_path != root_for_cmp {
                 let d_name = dir_path
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())

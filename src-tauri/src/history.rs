@@ -51,10 +51,11 @@ pub fn record_cleanup_event(
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
+    let next_id_idx = entries.len();
     entries.insert(
         0,
         CleanupHistoryEntry {
-            id: format!("hist-{}-{}", now_unix, entries.len()),
+            id: format!("hist-{}-{}", now_unix, next_id_idx),
             timestamp_unix: now_unix,
             category: category.to_string(),
             freed_bytes,

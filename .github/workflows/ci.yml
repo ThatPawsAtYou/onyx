@@ -56,29 +56,7 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Run cargo check
-        working-directory: src-tauri
-        shell: bash
-        run: |
-          python3 -c '
-          import json, subprocess, sys
-          p = subprocess.Popen(["cargo", "check", "--all-targets", "--message-format=json"], stdout=subprocess.PIPE, text=True)
-          for line in p.stdout:
-              try:
-                  msg = json.loads(line)
-              except Exception:
-                  continue
-              if msg.get("reason") == "compiler-message":
-                  m = msg["message"]
-                  lvl = m.get("level")
-                  if lvl in ("error", "warning"):
-                      spans = m.get("spans") or []
-                      loc = f"file=src-tauri/{spans[0][\"file_name\"]},line={spans[0][\"line_start\"]}" if spans else ""
-                      rendered = (m.get("rendered") or m.get("message") or "").replace("%", "%25").replace("\r", "").replace("\n", "%0A")
-                      gh_lvl = "error" if lvl == "error" else "warning"
-                      print(f"::{gh_lvl} {loc}::{rendered}")
-          sys.exit(p.wait())
-          '
+        run: node scripts/ci-cargo-check.mjs check --all-targets --message-format=json
 
       - name: Run safety & core unit tests
-        working-directory: src-tauri
-        run: cargo test -- --nocapture
+        run: node scripts/ci-cargo-check.mjs test -- --nocapture

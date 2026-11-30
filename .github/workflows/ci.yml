@@ -32,6 +32,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
       - name: Install Linux WebKitGTK / Tauri system headers
         if: runner.os == 'Linux'
         run: |
@@ -41,13 +42,43 @@ jobs:
             libappindicator3-dev \
             librsvg2-dev \
             patchelf
+
+      - name: Prepare frontendDist directory for tauri::generate_context!()
+        shell: bash
+        run: |
+          mkdir -p dist
+          printf '<!doctype html><html><body></body></html>\n' > dist/index.html
+
       - uses: dtolnay/rust-toolchain@stable
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+
       - name: Run cargo check
         working-directory: src-tauri
-        run: cargo check --all-targets
+        shell: bash
+        run: |
+          python3 -c '
+          import json, subprocess, sys
+          p = subprocess.Popen(["cargo", "check", "--all-targets", "--message-format=json"], stdout=subprocess.PIPE, text=True)
+          for line in p.stdout:
+              try:
+                  msg = json.loads(line)
+              except Exception:
+                  continue
+              if msg.get("reason") == "compiler-message":
+                  m = msg["message"]
+                  lvl = m.get("level")
+                  if lvl in ("error", "warning"):
+                      spans = m.get("spans") or []
+                      loc = f"file=src-tauri/{spans[0][\"file_name\"]},line={spans[0][\"line_start\"]}" if spans else ""
+                      rendered = (m.get("rendered") or m.get("message") or "").replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+                      gh_lvl = "error" if lvl == "error" else "warning"
+                      print(f"::{gh_lvl} {loc}::{rendered}")
+          sys.exit(p.wait())
+          '
+
       - name: Run safety & core unit tests
         working-directory: src-tauri
         run: cargo test -- --nocapture

@@ -83,6 +83,7 @@ fn estimate_boot_impact(name: &str, command: &str, exe_path: Option<&str>) -> St
     "low".to_string()
 }
 
+#[cfg(windows)]
 fn disabled_startup_backup_dir() -> PathBuf {
     let base = onyx_app_data_dir().unwrap_or_else(std::env::temp_dir);
     let d = base.join("DisabledStartup");

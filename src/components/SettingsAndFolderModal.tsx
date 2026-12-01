@@ -4,6 +4,7 @@ import * as Switch from '@radix-ui/react-switch';
 import {
   ArrowUp,
   Check,
+  Clock,
   Cpu,
   Folder,
   FolderSearch,
@@ -26,10 +27,14 @@ import {
 } from '../types/onyx';
 import { Lang, TranslationSet } from '../lib/i18n';
 import {
+  fetchSchedulerConfig,
   fetchShellIntegrationStatus,
   fetchSubdirectories,
   toggleExplorerContextMenu,
+  updateSchedulerConfig,
 } from '../lib/bridge';
+import { SchedulerConfig } from '../types/onyx';
+import { formatBytes, formatTimestampUnix } from '../lib/format';
 
 interface FolderModalProps {
   open: boolean;
@@ -256,12 +261,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     useState<ShellIntegrationStatus | null>(null);
   const [newProtectedInput, setNewProtectedInput] = useState<string>('');
   const [togglingShell, setTogglingShell] = useState<boolean>(false);
+  const [schedCfg, setSchedCfg] = useState<SchedulerConfig | null>(null);
+  const [schedSaving, setSchedSaving] = useState<boolean>(false);
 
   useEffect(() => {
     if (!open) return;
     fetchShellIntegrationStatus()
       .then((st) => setShellStatus(st))
       .catch(() => setShellStatus(null));
+    fetchSchedulerConfig()
+      .then((cfg) => setSchedCfg(cfg))
+      .catch(() => {});
   }, [open]);
 
   const handleToggleExplorerMenu = async (nextChecked: boolean) => {
@@ -374,6 +384,130 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <Switch.Thumb className="block h-3.5 w-3.5 translate-x-0.5 rounded-full bg-zinc-400 transition-transform duration-200 data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-zinc-950" />
               </Switch.Root>
             </div>
+
+            {/* v1.2.0 Scheduler & Retention Policies */}
+            {schedCfg && (
+              <div className="rounded-2xl border border-white/10 bg-[#050507] p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Clock size={14} className="text-sky-400" />
+                  {lang === 'ru' ? 'Автоочистка по расписанию' : 'Scheduled Auto-Clean'}
+                  <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                    v1.2.0
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-zinc-400">
+                  {lang === 'ru'
+                    ? 'Автоматическая очистка кэша и временных файлов по расписанию с retention-политикой.'
+                    : 'Periodic cache & temp cleanup on schedule with retention policy.'}
+                </p>
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between rounded-xl border border-white/10 bg-zinc-950 px-3 py-2">
+                    <span className="text-[11px] font-medium text-zinc-300">
+                      {lang === 'ru' ? 'Включено' : 'Enabled'}
+                    </span>
+                    <Switch.Root
+                      checked={schedCfg.enabled}
+                      onCheckedChange={async (v: boolean) => {
+                        setSchedSaving(true);
+                        try {
+                          const next = await updateSchedulerConfig({ enabled: v });
+                          setSchedCfg(next);
+                        } finally {
+                          setSchedSaving(false);
+                        }
+                      }}
+                      className="relative h-5 w-9 shrink-0 rounded-full border border-white/15 bg-zinc-900 data-[state=checked]:bg-emerald-400"
+                    >
+                      <Switch.Thumb className="block h-3.5 w-3.5 translate-x-0.5 rounded-full bg-zinc-400 transition-transform data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-zinc-950" />
+                    </Switch.Root>
+                  </label>
+
+                  <label className="flex flex-col gap-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-2">
+                    <span className="text-[10px] font-medium text-zinc-400">
+                      {lang === 'ru' ? 'Интервал' : 'Interval'}
+                    </span>
+                    <select
+                      value={schedCfg.interval}
+                      onChange={async (e) => {
+                        setSchedSaving(true);
+                        try {
+                          const next = await updateSchedulerConfig({ interval: e.target.value });
+                          setSchedCfg(next);
+                        } finally {
+                          setSchedSaving(false);
+                        }
+                      }}
+                      className="rounded-lg border border-white/10 bg-[#0A0A0D] px-2 py-1 text-xs text-white focus:border-white/20 focus:outline-none"
+                    >
+                      <option value="daily">{lang === 'ru' ? 'Ежедневно' : 'Daily'}</option>
+                      <option value="weekly">{lang === 'ru' ? 'Еженедельно' : 'Weekly'}</option>
+                      <option value="monthly">{lang === 'ru' ? 'Ежемесячно' : 'Monthly'}</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <label className="flex flex-col gap-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-2">
+                    <span className="text-[10px] font-medium text-zinc-400">Retention (days)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={schedCfg.retainDays}
+                      onChange={async (e) => {
+                        const v = Number(e.target.value);
+                        if (!Number.isFinite(v)) return;
+                        setSchedSaving(true);
+                        try {
+                          const next = await updateSchedulerConfig({ retainDays: v });
+                          setSchedCfg(next);
+                        } finally {
+                          setSchedSaving(false);
+                        }
+                      }}
+                      className="rounded-lg border border-white/10 bg-[#0A0A0D] px-2 py-1 font-mono text-xs text-white focus:border-white/20 focus:outline-none"
+                    />
+                  </label>
+                  <div className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-2">
+                    <div className="text-[10px] font-medium text-zinc-400">{lang === 'ru' ? 'Авто-запусков' : 'Auto-runs'}</div>
+                    <div className="font-mono text-xs font-semibold text-white">{schedCfg.totalAutoRuns} · {formatBytes(schedCfg.totalAutoFreedBytes)}</div>
+                    <div className="text-[10px] text-zinc-500">
+                      {lang === 'ru' ? 'Следующий:' : 'Next:'} {schedCfg.nextRunUnix ? formatTimestampUnix(schedCfg.nextRunUnix, lang) : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {[
+                    { key: 'autoCleanCache', label: lang === 'ru' ? 'Кэш' : 'Cache' },
+                    { key: 'autoCleanTemp', label: 'Temp' },
+                    { key: 'autoCleanDownloads', label: 'Downloads' },
+                    { key: 'autoEmptyFolders', label: lang === 'ru' ? 'Пустые' : 'Empty' },
+                  ].map((opt) => (
+                    <label key={opt.key} className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-1.5">
+                      <span className="text-[11px] text-zinc-300">{opt.label}</span>
+                      <Switch.Root
+                        checked={(schedCfg as any)[opt.key]}
+                        onCheckedChange={async (v: boolean) => {
+                          setSchedSaving(true);
+                          try {
+                            const next = await updateSchedulerConfig({ [opt.key]: v } as any);
+                            setSchedCfg(next);
+                          } finally {
+                            setSchedSaving(false);
+                          }
+                        }}
+                        className="relative h-4 w-7 shrink-0 rounded-full border border-white/15 bg-zinc-900 data-[state=checked]:bg-sky-400"
+                      >
+                        <Switch.Thumb className="block h-3 w-3 translate-x-0.5 rounded-full bg-zinc-400 transition-transform data-[state=checked]:translate-x-[14px] data-[state=checked]:bg-white" />
+                      </Switch.Root>
+                    </label>
+                  ))}
+                </div>
+                {schedSaving && <div className="mt-1 text-center text-[10px] text-zinc-500">{lang === 'ru' ? 'Сохранение...' : 'Saving...'}</div>}
+              </div>
+            )}
 
             {/* User Protected Paths Whitelist */}
             <div className="rounded-2xl border border-white/10 bg-[#050507] p-4">

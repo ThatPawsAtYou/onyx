@@ -280,10 +280,129 @@ export interface ContextMenuTarget {
   isProtected?: boolean;
 }
 
+export interface HealthRecommendation {
+  id: string;
+  severity: string;
+  title: string;
+  titleRu: string;
+  description: string;
+  descriptionRu: string;
+  actionLabel: string;
+  actionLabelRu: string;
+  reclaimableBytes: number;
+  targetPath?: string | null;
+}
+
+export interface HealthScoreReport {
+  score: number;
+  grade: string;
+  gradeRu: string;
+  trend: string;
+  reclaimableBytes: number;
+  totalRecommendations: number;
+  recommendations: HealthRecommendation[];
+  scannedAtUnix: number;
+  durationMs: number;
+  disks: DiskTelemetry[];
+  memoryUsagePercent: number;
+  cpuUsagePercent: number;
+}
+
+export interface EmptyFolderItem {
+  id: string;
+  path: string;
+  parentDir: string;
+  depth: number;
+  modifiedDaysAgo: number;
+  isProtected: boolean;
+  kind: string;
+  sizeBytes: number;
+}
+
+export interface EmptyScanReport {
+  emptyFolders: EmptyFolderItem[];
+  zeroByteFiles: EmptyFolderItem[];
+  totalEmpty: number;
+  scannedRoot: string;
+  durationMs: number;
+}
+
+export interface DownloadsItem {
+  id: string;
+  name: string;
+  path: string;
+  extension: string;
+  category: string;
+  categoryLabel: string;
+  sizeBytes: number;
+  modifiedDaysAgo: number;
+  isStale: boolean;
+  isProtected: boolean;
+}
+
+export interface DownloadsReport {
+  items: DownloadsItem[];
+  totalCount: number;
+  staleCount: number;
+  totalBytes: number;
+  staleBytes: number;
+  scannedRoot: string;
+  thresholdDays: number;
+  durationMs: number;
+}
+
+export interface StartupAppItem {
+  id: string;
+  name: string;
+  publisher: string;
+  command?: string | null;
+  location: string;
+  impactLabel: string;
+  impactScore: number;
+  enabled: boolean;
+  source: string;
+}
+
+export interface StartupReport {
+  items: StartupAppItem[];
+  totalCount: number;
+  enabledCount: number;
+  highImpactCount: number;
+  durationMs: number;
+}
+
+export interface ScheduledTask {
+  id: string;
+  label: string;
+  labelRu: string;
+  enabled: boolean;
+  interval: string;
+  nextRunUnix?: number | null;
+  category: string;
+}
+
+export interface SchedulerConfig {
+  enabled: boolean;
+  interval: string;
+  retainDays: number;
+  autoCleanCache: boolean;
+  autoCleanTemp: boolean;
+  autoCleanDownloads: boolean;
+  autoEmptyFolders: boolean;
+  lastRunUnix?: number | null;
+  nextRunUnix?: number | null;
+  totalAutoRuns: number;
+  totalAutoFreedBytes: number;
+}
+
 export type ActiveView =
   | 'dashboard'
   | 'spacelens'
   | 'duplicates'
   | 'apps'
-  | 'analytics';
+  | 'analytics'
+  | 'health'
+  | 'empty'
+  | 'downloads'
+  | 'startup';
 export type Lang = 'ru' | 'en';

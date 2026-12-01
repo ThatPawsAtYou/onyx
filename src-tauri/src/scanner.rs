@@ -1131,6 +1131,124 @@ pub fn scan_system_cache() -> SystemCacheReport {
                 });
             }
         }
+
+        // 8. v1.2.0 Extended Coverage: Teamware, Engines & Additional Profiles
+        let extended_dirs = [
+            (
+                "Microsoft Teams Cache",
+                "Teams media, HTTP & Code Cache (safe, sessions preserved)",
+                join_parts(&roaming_app_data, &["Microsoft", "Teams", "Cache"]),
+            ),
+            (
+                "Zoom Meeting Cache",
+                "Zoom media & update cache",
+                join_parts(&roaming_app_data, &["Zoom", "data"]),
+            ),
+            (
+                "Notion Desktop Cache",
+                "Notion workspace blob & image cache",
+                join_parts(&roaming_app_data, &["Notion", "Cache"]),
+            ),
+            (
+                "Obsidian Vault Cache",
+                "Obsidian IndexedDB & GPU cache",
+                join_parts(&roaming_app_data, &["obsidian", "Cache"]),
+            ),
+            (
+                "JetBrains IDEs Caches",
+                "IntelliJ / PyCharm / Rider system caches",
+                join_parts(&home, &[".cache", "JetBrains"]),
+            ),
+            (
+                "JetBrains Windows Caches",
+                "JetBrains local caches (Windows)",
+                join_parts(&local_app_data, &["JetBrains"]),
+            ),
+            (
+                "Unity Editor Cache",
+                "Unity Library & shader import caches",
+                join_parts(&local_app_data, &["Unity", "cache"]),
+            ),
+            (
+                "Unreal Derived Data Cache",
+                "Unreal Engine DDC cache",
+                join_parts(&local_app_data, &["UnrealEngine", "Common", "DerivedDataCache"]),
+            ),
+            (
+                "EA Desktop Cache",
+                "EA App Chromium & catalog cache",
+                join_parts(&local_app_data, &["EADesktop", "Cache"]),
+            ),
+            (
+                "Ubisoft Connect Cache",
+                "Ubisoft client download & web cache",
+                join_parts(&local_app_data, &["Ubisoft", "Ubisoft Game Launcher", "cache"]),
+            ),
+            (
+                "Firefox Linux Profiles Cache",
+                "Firefox profile offline cache",
+                join_parts(&home, &[".mozilla", "firefox"]),
+            ),
+            (
+                "Chrome Linux System Cache",
+                "Chrome GPU & shader pipeline cache (Linux)",
+                join_parts(&home, &[".cache", "google-chrome", "Default", "GPUCache"]),
+            ),
+            (
+                "Edge Linux Cache",
+                "Microsoft Edge Linux cache directory",
+                join_parts(&home, &[".cache", "microsoft-edge"]),
+            ),
+        ];
+
+        for (title, sub, p) in extended_dirs {
+            if p.exists() {
+                let cat = if title.contains("Cache") && (title.contains("JetBrains") || title.contains("Unity") || title.contains("Unreal")) {
+                    "dev_cache"
+                } else if title.contains("Firefox") || title.contains("Chrome") || title.contains("Edge") {
+                    "browser_cache"
+                } else {
+                    "app_cache"
+                };
+                specs.push(CacheSpec {
+                    category: cat,
+                    title,
+                    subtitle: sub,
+                    path: p,
+                    clean_contents_only: true,
+                });
+            }
+        }
+
+        // 9. v1.2.0 Log & Temp Rotation (additional)
+        let extra_logs = [
+            (
+                "Windows Update Download Cache",
+                "Staged Windows Update payloads (safe post-install)",
+                PathBuf::from(r"C:\Windows\SoftwareDistribution\Download"),
+            ),
+            (
+                "Windows Prefetch Cache",
+                "Application load prefetch traces",
+                PathBuf::from(r"C:\Windows\Prefetch"),
+            ),
+            (
+                "Journal & Coredump Logs",
+                "Systemd journal & coredump archives",
+                join_parts(&home, &[".cache", "coredump"]),
+            ),
+        ];
+        for (title, sub, p) in extra_logs {
+            if p.exists() {
+                specs.push(CacheSpec {
+                    category: "system_logs",
+                    title,
+                    subtitle: sub,
+                    path: p,
+                    clean_contents_only: true,
+                });
+            }
+        }
     }
 
     let mut seen = HashSet::new();

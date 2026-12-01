@@ -4,14 +4,20 @@ import {
   CleanupHistoryEntry,
   DevJunkScanReport,
   DirectoryEntry,
+  DownloadsReport,
   DuplicatesReport,
+  EmptyScanReport,
   ExtensionsReport,
+  HealthScoreReport,
   LargeFilesReport,
   ProtectedPathEntry,
   PurgeReport,
   ScanProgress,
+  SchedulerConfig,
+  ScheduledTask,
   ShellIntegrationStatus,
   SpaceLensReport,
+  StartupReport,
   StorageSnapshotMeta,
   SystemCacheReport,
   SystemOverview,
@@ -228,4 +234,52 @@ export async function exportAuditReport(
     filename,
     content,
   });
+}
+
+// --- v1.2.0 new bridges ---
+
+export async function fetchHealthScore(): Promise<HealthScoreReport> {
+  return await callRustEngine<HealthScoreReport>('get_health_score');
+}
+
+export async function runEmptyFoldersScan(
+  rootPath?: string
+): Promise<EmptyScanReport> {
+  return await callRustEngine<EmptyScanReport>('scan_empty_folders', {
+    rootPath: rootPath || null,
+  });
+}
+
+export async function runDownloadsScan(
+  thresholdDays?: number
+): Promise<DownloadsReport> {
+  return await callRustEngine<DownloadsReport>('scan_downloads', {
+    thresholdDays: thresholdDays ?? null,
+  });
+}
+
+export async function runStartupAppsScan(): Promise<StartupReport> {
+  return await callRustEngine<StartupReport>('scan_startup_apps');
+}
+
+export async function fetchSchedulerConfig(): Promise<SchedulerConfig> {
+  return await callRustEngine<SchedulerConfig>('get_scheduler_config');
+}
+
+export async function updateSchedulerConfig(
+  patch: Partial<SchedulerConfig> & { interval?: string }
+): Promise<SchedulerConfig> {
+  return await callRustEngine<SchedulerConfig>('set_scheduler_config', {
+    enabled: patch.enabled ?? null,
+    interval: patch.interval ?? null,
+    retainDays: patch.retainDays ?? null,
+    autoCleanCache: patch.autoCleanCache ?? null,
+    autoCleanTemp: patch.autoCleanTemp ?? null,
+    autoCleanDownloads: patch.autoCleanDownloads ?? null,
+    autoEmptyFolders: patch.autoEmptyFolders ?? null,
+  });
+}
+
+export async function fetchSchedulerTasks(): Promise<ScheduledTask[]> {
+  return await callRustEngine<ScheduledTask[]>('get_scheduler_tasks_preview');
 }

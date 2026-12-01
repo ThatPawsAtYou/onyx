@@ -308,3 +308,140 @@ pub struct ShellIntegrationStatus {
     pub context_menu_enabled: bool,
     pub startup_path: Option<String>,
 }
+
+// --- v1.2.0 New Models ---
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthRecommendation {
+    pub id: String,
+    pub severity: String,
+    pub title: String,
+    pub title_ru: String,
+    pub description: String,
+    pub description_ru: String,
+    pub action_label: String,
+    pub action_label_ru: String,
+    pub reclaimable_bytes: u64,
+    pub target_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthScoreReport {
+    pub score: u8,
+    pub grade: String,
+    pub grade_ru: String,
+    pub trend: String,
+    pub reclaimable_bytes: u64,
+    pub total_recommendations: usize,
+    pub recommendations: Vec<HealthRecommendation>,
+    pub scanned_at_unix: u64,
+    pub duration_ms: u128,
+    pub disks: Vec<DiskTelemetry>,
+    pub memory_usage_percent: f64,
+    pub cpu_usage_percent: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmptyFolderItem {
+    pub id: String,
+    pub path: String,
+    pub parent_dir: String,
+    pub depth: u32,
+    pub modified_days_ago: u64,
+    pub is_protected: bool,
+    pub kind: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmptyScanReport {
+    pub empty_folders: Vec<EmptyFolderItem>,
+    pub zero_byte_files: Vec<EmptyFolderItem>,
+    pub total_empty: usize,
+    pub scanned_root: String,
+    pub duration_ms: u128,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadsItem {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub extension: String,
+    pub category: String,
+    pub category_label: String,
+    pub size_bytes: u64,
+    pub modified_days_ago: u64,
+    pub is_stale: bool,
+    pub is_protected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadsReport {
+    pub items: Vec<DownloadsItem>,
+    pub total_count: usize,
+    pub stale_count: usize,
+    pub total_bytes: u64,
+    pub stale_bytes: u64,
+    pub scanned_root: String,
+    pub threshold_days: u64,
+    pub duration_ms: u128,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupAppItem {
+    pub id: String,
+    pub name: String,
+    pub publisher: String,
+    pub command: Option<String>,
+    pub location: String,
+    pub impact_label: String,
+    pub impact_score: u8,
+    pub enabled: bool,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupReport {
+    pub items: Vec<StartupAppItem>,
+    pub total_count: usize,
+    pub enabled_count: usize,
+    pub high_impact_count: usize,
+    pub duration_ms: u128,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledTask {
+    pub id: String,
+    pub label: String,
+    pub label_ru: String,
+    pub enabled: bool,
+    pub interval: String,
+    pub next_run_unix: Option<u64>,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchedulerConfig {
+    pub enabled: bool,
+    pub interval: String,
+    pub retain_days: u32,
+    pub auto_clean_cache: bool,
+    pub auto_clean_temp: bool,
+    pub auto_clean_downloads: bool,
+    pub auto_empty_folders: bool,
+    pub last_run_unix: Option<u64>,
+    pub next_run_unix: Option<u64>,
+    pub total_auto_runs: u64,
+    pub total_auto_freed_bytes: u64,
+}

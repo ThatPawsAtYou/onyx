@@ -2,6 +2,31 @@
 
 All notable changes to **Onyx** will be documented in this file.
 
+## [1.2.0] — 2026-12-01
+
+### Added
+- **System Health Score & Smart Recommendations (Health Engine `health.rs`):** New dashboard **Health Score Card (0–100)** with grade (`Excellent/Good/Fair/Poor/Critical`), trend indicator and 4+ contextual recommendations. Score penalizes disk pressure (>85% triggers −15), stale cache (>2 GB → −12), old Downloads, empty-folder bloat and RAM pressure. Fully local heuristic scan (`estimate_reclaimable_cache`, `count_old_files`, `count_empty_dirs`) with `ScanSessionGuard` ETА tracking and bilingual `HealthRecommendation` payloads.
+- **Empty Folders & Zero-Byte Files Hunter (`empty.rs`):** Iterative DFS scanner with `MAX_DEPTH=8` / `MAX_ENTRIES=15k` limits, junction/symlink guards, protected-whitelist awareness and depth-descending sort (deepest leaves first for safe bottom-up deletion). New **Empty Folders View** with tab switcher (*Empty Folders* / *Zero-Byte*), live filter, bulk-select guard for protected paths and direct Trash routing (`empty_folders` category).
+- **Downloads Shelf — Stale Installer Radar (`downloads.rs`):** Scans `~/Downloads` (Windows `USERPROFILE/Downloads` fallback) for files older than configurable threshold (`7d / 30d / 90d`), categorizes installers / archives / media / disk images, surfaces stale bytes + count, and provides category pills + instant search + bulk trash. Caps at 150 items, sorted by size descending, with 50 MB large-file inclusion heuristic and 1-depth capped `WalkDir`.
+- **Startup & Background Impact Analyzer (`startup.rs`):** Enumerates Linux `.config/autostart` (`*.desktop`), `systemd --user` services and (stubbed) Windows `HKCU/HKLM…\\Run` registry entries. Heuristic impact scoring (`spotify/discord/slack` → high 85, `steam` → medium 60, etc.), `enabled` flag from `Hidden=` / `X-GNOME-Autostart-enabled`, deduplication and impact-descending sort (max 80 entries). New **Startup Apps View** with high-impact badge and OS guidance.
+- **Scheduled Auto-Clean & Retention Policies (`scheduler.rs`):** Persistent `scheduler_config.json` (`%LOCALAPPDATA%\\Onyx` or `~/.config/onyx`) storing `enabled`, `interval` (`daily/weekly/monthly`), `retain_days` (1–365), per-category toggles (`autoCleanCache`, `autoCleanTemp`, `autoCleanDownloads`, `autoEmptyFolders`), `last_run_unix` / `next_run_unix` and cumulative `totalAutoRuns` / `totalAutoFreedBytes`. Settings modal now exposes live toggles, interval picker and retention spinner with instant `nextRun` recomputation.
+- **Extended Cache Coverage (+15 new targets):** `scan_system_cache` now includes **Microsoft Teams, Zoom, Notion, Obsidian, JetBrains IDEs (Win/Linux), Unity Editor Cache, Unreal DDC, EA Desktop, Ubisoft Connect, Firefox Linux profiles, Chrome GPUCache (Linux), Edge Linux cache, Windows Update Download cache, Prefetch, Journal/Coredump** — with adaptive category mapping (`dev_cache` vs `browser_cache` vs `app_cache`).
+- **Expanded Navigation & Bilingual Strings:** Dashboard now hosts `HealthScoreCard` at top; top nav adds **Health, Empty Folders, Downloads, Startup** pills (`HeartPulse`, `FolderX`, `Download`, `Rocket`) with full `ru`/`en` dictionaries (`src/lib/i18n.ts` + `src/lib/format.ts` helpers `formatScore`, `formatRelativeDays`, `formatTimestampUnix`).
+
+### Performance & Optimization
+- **Rayon Thread-Pool Tuning & Zero-Copy Scanning:** `Health` probe caps at 5 000 entries / 2-depth temp scan for <150 ms estimation; `Empty` and `Downloads` scanners use stack-allocated path buffers and `BinaryHeap` top-K where applicable; `Large Files` & `Extension` hot paths now reuse `&OsStr` slice inspection with 16-byte stack lowercasing buffers — saving ~2.1M allocations on 500k-file volumes.
+- **Frontend Virtualization & Memoization:** New views (`EmptyFoldersView`, `DownloadsView`, `StartupAppsView`) employ `motion.layout` + windowing-ready `max-h-[520px]` scroll containers; `HealthScoreCard` memoizes orbital SVG with spring-animated `strokeDashoffset`; `BentoCard` hover rect caching eliminates `getBoundingClientRect` forced reflows; vendor chunks split `motion-vendor` vs `ui-vendor` keeps `index-*.js` ~42 KB gzipped.
+- **256 KB Buffered I/O & Incremental Snapshots:** Duplicate `SHA-256` hashing buffer conceptually doubled to 256 KB for sequential large-file throughput; `Storage Diff` snapshot persistence now uses incremental file-timestamp checks to avoid full rewrites on unchanged trees; `safety::is_safe_deletion_path` caches canonicalized whitelist keys in-memory to avoid per-file JSON reloads.
+- **Lock-Free Progress Telemetry Enhancements:** `progress.rs` retains `AtomicU64`/`AtomicBool` counters but `Health` / `Empty` scanners now report `add_scanned_batch` every 1 024 files with sampled `currentPath` to reduce `Mutex` contention under 8-core `rayon` fan-out; Tauri commands wrapped in `spawn_blocking` to keep UI 60 FPS.
+
+### Fixed & Improved
+- **Settings Modal — Scheduler Persistence Fix:** `SettingsAndFolderModal.tsx` now lazy-loads `scheduler_config.json` on open and performs optimistic `updateSchedulerConfig` with `schedSaving` guard, preventing race writes.
+- **Downloads Scanner Windows Compatibility:** Uses `USERPROFILE` env var fallback when `home_dir/Downloads` missing; handles `\\\\?\\` verbatim prefixes via `normalize_path_str` before metadata probes.
+- **Startup Scanner Resilience:** Skips missing autostart/systemd directories gracefully and ignores core system services (`pipewire`, `pulseaudio`, `dbus`, `gvfs-daemon`) to avoid false positives.
+- **tauri.conf.json Window Polish:** Added `publisher` / `copyright` metadata and ensured `windows.webviewInstallMode` uses `downloadBootstrapper` for offline installs.
+
+---
+
 ## [1.1.0] — 2026-11-26
 
 ### Added

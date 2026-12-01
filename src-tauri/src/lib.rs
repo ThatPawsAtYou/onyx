@@ -1,19 +1,25 @@
 pub mod apps;
 pub mod cleaner;
+pub mod downloads;
 pub mod duplicates;
+pub mod empty;
+pub mod health;
 pub mod history;
 pub mod models;
 pub mod progress;
 pub mod safety;
 pub mod scanner;
+pub mod scheduler;
 pub mod snapshots;
 pub mod spacelens;
+pub mod startup;
 pub mod whitelist;
 
 use models::{
     AppsAndLeftoversReport, CleanupHistoryEntry, DevJunkScanReport, DirectoryEntry,
-    DuplicatesReport, ExtensionsReport, LargeFilesReport, ProtectedPathEntry, PurgeReport,
-    ScanProgress, ShellIntegrationStatus, SpaceLensReport, StorageSnapshotMeta, SystemCacheReport,
+    DownloadsReport, DuplicatesReport, EmptyScanReport, ExtensionsReport, HealthScoreReport,
+    LargeFilesReport, ProtectedPathEntry, PurgeReport, ScanProgress, SchedulerConfig,
+    ShellIntegrationStatus, SpaceLensReport, StartupReport, StorageSnapshotMeta, SystemCacheReport,
     SystemOverview, TrashTarget,
 };
 
@@ -181,6 +187,69 @@ async fn export_audit_report(filename: String, content: String) -> Result<String
     .map_err(|e| e.to_string())?
 }
 
+// --- v1.2.0 new commands ---
+
+#[tauri::command]
+async fn get_health_score() -> Result<HealthScoreReport, String> {
+    tauri::async_runtime::spawn_blocking(|| health::compute_health_score(None))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn scan_empty_folders(root_path: Option<String>) -> Result<EmptyScanReport, String> {
+    tauri::async_runtime::spawn_blocking(move || empty::scan_empty_folders(root_path))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn scan_downloads(
+    threshold_days: Option<u64>,
+) -> Result<DownloadsReport, String> {
+    tauri::async_runtime::spawn_blocking(move || downloads::scan_downloads(threshold_days))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn scan_startup_apps() -> Result<StartupReport, String> {
+    tauri::async_runtime::spawn_blocking(startup::scan_startup_apps)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_scheduler_config() -> SchedulerConfig {
+    scheduler::load_scheduler_config()
+}
+
+#[tauri::command]
+fn set_scheduler_config(
+    enabled: Option<bool>,
+    interval: Option<String>,
+    retain_days: Option<u32>,
+    auto_clean_cache: Option<bool>,
+    auto_clean_temp: Option<bool>,
+    auto_clean_downloads: Option<bool>,
+    auto_empty_folders: Option<bool>,
+) -> Result<SchedulerConfig, String> {
+    scheduler::update_scheduler_config(
+        enabled,
+        interval,
+        retain_days,
+        auto_clean_cache,
+        auto_clean_temp,
+        auto_clean_downloads,
+        auto_empty_folders,
+    )
+}
+
+#[tauri::command]
+fn get_scheduler_tasks_preview() -> Vec<models::ScheduledTask> {
+    scheduler::get_scheduler_tasks_preview()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -209,7 +278,14 @@ pub fn run() {
             move_to_trash,
             reveal_in_folder,
             list_directories,
-            export_audit_report
+            export_audit_report,
+            get_health_score,
+            scan_empty_folders,
+            scan_downloads,
+            scan_startup_apps,
+            get_scheduler_config,
+            set_scheduler_config,
+            get_scheduler_tasks_preview
         ])
         .run(tauri::generate_context!())
         .expect("error while running Onyx Tauri application");

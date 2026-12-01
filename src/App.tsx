@@ -10,11 +10,14 @@ import {
   Download,
   FolderSearch,
   FolderUp,
+  FolderX,
   Globe,
+  HeartPulse,
   Layers,
   LayoutGrid,
   PackageSearch,
   RefreshCw,
+  Rocket,
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -24,6 +27,7 @@ import {
   DevJunkItem,
   DevJunkScanReport,
   DiskTelemetry,
+  HealthScoreReport,
   LargeFileItem,
   LargeFilesReport,
   ProtectedPathEntry,
@@ -39,6 +43,7 @@ import {
   addProtectedPath,
   consumeStartupTargetPath,
   exportAuditReport,
+  fetchHealthScore,
   fetchProtectedPaths,
   fetchSystemOverview,
   isTauriRuntime,
@@ -65,8 +70,12 @@ import {
 import { OnyxBrandIcon } from './components/OnyxBrandIcon';
 import { ContextMenu } from './components/ContextMenu';
 import { ScanProgressBar } from './components/ScanProgressBar';
+import { HealthScoreCard } from './components/HealthScoreCard';
+import { EmptyFoldersView } from './components/EmptyFoldersView';
+import { DownloadsView } from './components/DownloadsView';
+import { StartupAppsView } from './components/StartupAppsView';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 interface ToastMessage {
   id: number;
@@ -107,6 +116,9 @@ export const App: React.FC = () => {
   const [sessionFreedBytes, setSessionFreedBytes] = useState<number>(0);
   const [sessionCacheFreedBytes, setSessionCacheFreedBytes] =
     useState<number>(0);
+
+  const [healthReport, setHealthReport] = useState<HealthScoreReport | null>(null);
+  const [healthLoading, setHealthLoading] = useState<boolean>(true);
 
   const [folderModalOpen, setFolderModalOpen] = useState<boolean>(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState<boolean>(false);
@@ -288,6 +300,46 @@ export const App: React.FC = () => {
   useEffect(() => {
     runFullScan(customRoot, minLargeSizeMb);
   }, [customRoot]);
+
+  // v1.2.0 Health Score auto-load & refresh when dashboard scans finish
+  useEffect(() => {
+    let cancelled = false;
+    const loadHealth = async () => {
+      setHealthLoading(true);
+      try {
+        const h = await fetchHealthScore();
+        if (!cancelled) setHealthReport(h);
+      } catch {
+        // Health is non-critical
+      } finally {
+        if (!cancelled) setHealthLoading(false);
+      }
+    };
+    loadHealth();
+    return () => { cancelled = true; };
+  }, [overview?.disks.length, sessionFreedBytes]);
+
+  const handleHealthAction = useCallback((targetPath?: string | null, actionId?: string) => {
+    if (targetPath) {
+      setSpaceLensStartPath(targetPath);
+      setActiveView('spacelens');
+      notify(`Inspecting ${targetPath}`, 'indigo');
+      return;
+    }
+    if (actionId?.includes('downloads') || actionId === 'downloads-stale') {
+      setActiveView('downloads');
+      return;
+    }
+    if (actionId?.includes('empty')) {
+      setActiveView('empty');
+      return;
+    }
+    if (actionId?.includes('cache')) {
+      setActiveView('dashboard');
+      return;
+    }
+    setActiveView('health');
+  }, [notify]);
 
   const handleChangeLargeThreshold = useCallback(
     async (nextMb: number) => {
@@ -708,8 +760,12 @@ export const App: React.FC = () => {
   const navItems: { id: ActiveView; label: string; icon: typeof LayoutGrid }[] =
     [
       { id: 'dashboard', label: t.navDashboard, icon: LayoutGrid },
+      { id: 'health', label: (t as any).navHealth || 'Health', icon: HeartPulse },
       { id: 'spacelens', label: t.navSpaceLens, icon: Layers },
       { id: 'duplicates', label: t.navDuplicates, icon: Copy },
+      { id: 'empty', label: (t as any).navEmpty || 'Empty', icon: FolderX },
+      { id: 'downloads', label: (t as any).navDownloads || 'Downloads', icon: Download },
+      { id: 'startup', label: (t as any).navStartup || 'Startup', icon: Rocket },
       { id: 'apps', label: t.navApps, icon: PackageSearch },
       { id: 'analytics', label: t.navAnalytics, icon: BarChart3 },
     ];
@@ -999,6 +1055,13 @@ export const App: React.FC = () => {
         {/* Active View Workspace */}
         {activeView === 'dashboard' && (
           <main className="grid grid-cols-12 gap-4">
+            <HealthScoreCard
+              report={healthReport}
+              loading={healthLoading}
+              t={t}
+              lang={lang}
+              onAction={handleHealthAction}
+            />
             <StorageGaugeCard
               disks={overview?.disks ?? []}
               selectedDiskId={selectedDiskId || overview?.disks[0]?.id || ''}
@@ -1115,6 +1178,38 @@ export const App: React.FC = () => {
             onNotifyError={(msg) => notify(msg, 'rose')}
             t={t}
           />
+        )}
+
+        {activeView === 'health' && (
+          <main className="grid grid-cols-12 gap-4">
+            <HealthScoreCard
+              report={healthReport}
+              loading={healthLoading}
+              t={t}
+              lang={lang}
+              onAction={handleHealthAction}
+            />
+          </main>
+        )}
+
+        {activeView === 'empty' && (
+          <EmptyFoldersView
+            customRoot={customRoot}
+            t={t}
+            lang={lang}
+            onNotify={notify}
+            onReveal={handleRevealPath}
+            onProtect={(path) => handleToggleProtectPath(path, false)}
+            onContextMenu={handleOpenContextMenu}
+          />
+        )}
+
+        {activeView === 'downloads' && (
+          <DownloadsView t={t} lang={lang} onNotify={notify} onReveal={handleRevealPath} />
+        )}
+
+        {activeView === 'startup' && (
+          <StartupAppsView t={t} lang={lang} onNotify={notify} />
         )}
 
         {activeView === 'analytics' && (
